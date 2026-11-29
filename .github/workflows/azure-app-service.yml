@@ -60,15 +60,22 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      id-token: write   # short-lived sign-in token for Azure; no password or key is stored in GitHub
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: app
           path: ./publish
+      # Federated sign-in: Azure trusts this repo's "production" environment only. These are IDs, not secrets;
+      # the Azure app "efulogistix-crm-deploy" may only deploy to this one web app (Website Contributor).
+      - uses: azure/login@v2
+        with:
+          client-id: b165c5a5-2f26-4f71-b200-c8d0259da1a7
+          tenant-id: 42eb9f04-26f2-4bd6-bcc3-6e3c84ba2d04
+          subscription-id: dd570165-3eba-4c67-9594-60c760b27d37
       - uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ env.APP_NAME }}
-          # Azure portal → your App Service → Download publish profile → add it as a GitHub
-          # secret named AZURE_WEBAPP_PUBLISH_PROFILE.
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           package: ./publish

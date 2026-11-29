@@ -89,21 +89,17 @@ say "Logging"
 az webapp log config -g "$RG" -n "$APP" --application-logging filesystem --level warning \
   --web-server-logging filesystem --detailed-error-messages false --failed-request-tracing false -o none
 
-say "Publish profile for GitHub (deploys run from GitHub Actions)"
-# New apps have basic publishing switched off; the publish profile needs it for GitHub deploys only.
-az resource update -g "$RG" --namespace Microsoft.Web --resource-type basicPublishingCredentialsPolicies \
-  --parent "sites/$APP" -n scm --set properties.allow=true -o none
-az webapp deployment list-publishing-profiles -g "$RG" -n "$APP" --xml > "$HOME/efucrm-publish-profile.xml"
-chmod 600 "$HOME/efucrm-publish-profile.xml"
+say "Basic publishing off (GitHub deploys use federated sign-in, see README)"
+for kind in scm ftp; do
+  az resource update -g "$RG" --namespace Microsoft.Web --resource-type basicPublishingCredentialsPolicies \
+    --parent "sites/$APP" -n "$kind" --set properties.allow=false -o none
+done
 
 cat <<EOF
 
 Done. Next:
- 1. Show the publish profile:   cat ~/efucrm-publish-profile.xml
-    Copy all of it into GitHub: EfuLogistix-CRM → Settings → Secrets and variables → Actions →
-    New repository secret, name AZURE_WEBAPP_PUBLISH_PROFILE. Then delete the file:  rm ~/efucrm-publish-profile.xml
- 2. Deploy: GitHub → Actions → Build and deploy → Run workflow → tick Deploy.
- 3. Open https://$APP.azurewebsites.net and sign in as $ADMIN_EMAIL.
- 4. After the first sign-in, remove the password setting:
+ 1. Deploy: GitHub → Actions → Build and deploy → Run workflow → tick Deploy.
+ 2. Open https://$APP.azurewebsites.net and sign in as $ADMIN_EMAIL.
+ 3. After the first sign-in, remove the password setting:
       az webapp config appsettings delete -g $RG -n $APP --setting-names Seed__AdminPassword
 EOF

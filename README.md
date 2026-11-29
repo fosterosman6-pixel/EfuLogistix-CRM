@@ -51,7 +51,7 @@ The steps by hand:
    - Configuration → Connection strings: `DefaultConnection` (type SQLAzure) = the database connection string.
    - Configuration → Application settings: `Seed__AdminEmail`, `Seed__AdminPassword`, `Seed__AdminName`.
      The first admin is created on first start; then remove the password setting.
-3. **GitHub:** add the App Service publish profile as secret `AZURE_WEBAPP_PUBLISH_PROFILE`.
+3. **GitHub:** nothing to store. Deploys sign in to Azure with a short-lived federated token (Azure app `efulogistix-crm-deploy`, allowed to deploy to this web app only; basic publishing is switched off).
    Every push is compile-checked. To deploy: Actions → *Build and deploy* → Run workflow → tick *Deploy*.
 
 ## Cloudflare in front
