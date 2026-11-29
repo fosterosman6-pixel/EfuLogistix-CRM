@@ -55,6 +55,13 @@ public static class Stages
         _ => "Business clients"
     };
 
+    public static string Label(this CampaignChannel c) => c switch
+    {
+        CampaignChannel.Sms => "SMS",
+        CampaignChannel.EfuChat => "EfuChat message",
+        _ => "EfuChat, then SMS for the rest"
+    };
+
     public static string Label(this CampaignStatus s) => s switch
     {
         CampaignStatus.WaitingApproval => "Waiting approval",

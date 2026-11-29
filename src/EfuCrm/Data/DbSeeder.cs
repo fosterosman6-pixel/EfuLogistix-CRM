@@ -74,7 +74,9 @@ public static class DbSeeder
             (Features.Clients, AccessLevel.Delete, false),
             (Features.Marketing, AccessLevel.View, false),
             (Features.StaffOwnLeave, AccessLevel.Edit, false),
-            (Features.AssetsOwn, AccessLevel.View, false));
+            (Features.AssetsOwn, AccessLevel.View, false),
+            (Features.Apps, AccessLevel.View, false),
+            (Features.AppsPeople, AccessLevel.View, false));
 
         yield return Role("Marketing & recruiting officer", "CRM except Funders",
             (Features.Dashboard, AccessLevel.View, false),
@@ -83,6 +85,7 @@ public static class DbSeeder
             (Features.Drivers, AccessLevel.Edit, false),
             (Features.Clients, AccessLevel.Edit, false),
             (Features.Marketing, AccessLevel.Edit, false),
+            (Features.AppsPeople, AccessLevel.View, false),
             (Features.StaffOwnLeave, AccessLevel.Edit, false),
             (Features.AssetsOwn, AccessLevel.View, false));
 

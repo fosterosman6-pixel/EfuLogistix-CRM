@@ -22,6 +22,11 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<SmsCampaign> SmsCampaigns => Set<SmsCampaign>();
     public DbSet<RankVisit> RankVisits => Set<RankVisit>();
 
+    // Apps (EfuLogistix, EfuChat)
+    public DbSet<AppStat> AppStats => Set<AppStat>();
+    public DbSet<AppSyncState> AppSyncStates => Set<AppSyncState>();
+    public DbSet<AppPerson> AppPeople => Set<AppPerson>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
@@ -60,6 +65,25 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             e.HasIndex(r => new { r.Done, r.DueAt });
             e.HasOne(r => r.Contact).WithMany(c => c.Reminders).HasForeignKey(r => r.ContactId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        b.Entity<AppStat>(e =>
+        {
+            e.HasIndex(x => new { x.App, x.Day, x.Key }).IsUnique();
+            e.Property(x => x.App).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Value).HasPrecision(18, 2);
+        });
+        b.Entity<AppSyncState>(e =>
+        {
+            e.HasIndex(x => x.App).IsUnique();
+            e.Property(x => x.App).HasConversion<string>().HasMaxLength(20);
+        });
+        b.Entity<AppPerson>(e =>
+        {
+            e.HasIndex(x => new { x.App, x.Phone }).IsUnique();
+            e.HasIndex(x => x.Phone);
+            e.Property(x => x.App).HasConversion<string>().HasMaxLength(20);
+        });
+        b.Entity<SmsCampaign>().Property(s => s.Channel).HasConversion<string>().HasMaxLength(20);
 
         // Store enums as readable text, so the database is easy to read in Azure.
         b.Entity<Contact>().Property(c => c.Type).HasConversion<string>().HasMaxLength(20);

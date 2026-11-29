@@ -60,9 +60,36 @@ Development uses SQL Server LocalDB (Windows) and adds sample data. On Mac/Linux
 
 The app trusts forwarded headers, so sign-in and HTTPS work behind Cloudflare and Azure.
 
+## Connect the apps (EfuLogistix and EfuChat)
+
+The back office reads each app once an hour. It only reads: if it is down, bookings and chats keep working.
+Each app gets one small, key-protected endpoint (files in `integrations/`):
+
+**EfuLogistix (Supabase)**
+1. Add `integrations/efulogistix/erp_summary.sql` to the EfuLogistix repo as `supabase/schema_v203_erp_summary.sql`,
+   test it with `test_erp_summary.sql` on a scratch database, then run it in the Supabase SQL editor.
+2. Pick a long random key and store its hash (the `insert into public.erp_access ...` line at the top of the file).
+3. In Azure App Service → Environment variables:
+   `Apps__EfuLogistix__SummaryUrl` = `https://<project>.supabase.co/rest/v1/rpc/erp_summary`,
+   `Apps__EfuLogistix__PeopleUrl` = `https://<project>.supabase.co/rest/v1/rpc/erp_people`,
+   `Apps__EfuLogistix__ApiKey` = the project's public anon key, `Apps__EfuLogistix__ErpKey` = the key from step 2.
+
+**EfuChat (Firebase)**
+1. Copy `integrations/efuchat/erp.ts` to EfuChat `functions/src/erp.ts` and add
+   `export { erpSummary, erpPeople } from './erp.js';` to `functions/src/index.ts`.
+2. `firebase functions:secrets:set ERP_READ_KEY` (a different long random key), then deploy the functions.
+3. In Azure: `Apps__EfuChat__SummaryUrl` and `Apps__EfuChat__PeopleUrl` = the two function URLs,
+   `Apps__EfuChat__ErpKey` = the key from step 2.
+4. EfuChat needs a "Messages from EfuLogistix and Technologies" switch saved as `settings.companyMessages`
+   in `users/{uid}/private/account`; until then its opt-in count stays 0.
+
+People are matched to CRM contacts by phone number (local form, e.g. 0991234567).
+
 ## Not done yet
 
 - The first database migration is created automatically by GitHub Actions on the next push (if missing).
 - SMS sending through Airtel/TNM: approved campaigns wait as *Scheduled*.
 - Passenger SMS list comes from the fleet app.
+- Sending EfuChat campaign messages (needs a send endpoint in EfuChat).
+- Finance by product (comes with the Finance screens).
 - ERP screens (Finance, Projects, Office staff, Assets).

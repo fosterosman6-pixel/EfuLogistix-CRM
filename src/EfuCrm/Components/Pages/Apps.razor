@@ -1,0 +1,163 @@
+@page "/apps"
+@attribute [Feature(Features.Apps)]
+@using EfuCrm.Integrations
+@using Microsoft.Extensions.Options
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject IOptionsMonitor<AppsOptions> AppsConfig
+
+<PageHeader Title="Apps" Subtitle="EfuLogistix and EfuChat at a glance. Read every hour; the apps keep working if this page is down." />
+
+<div class="d-flex flex-wrap gap-4 mb-4">
+    <StatCard Icon="@Icons.Material.Filled.Groups" Value="@_peopleAll.ToString("#,0")" Label="People across apps" Hint="@($"{_peopleBoth:#,0} use both")" />
+    <StatCard Icon="@Icons.Material.Filled.Payments" Value="@Stages.Mwk(_incomeToday)" Label="Income today" Hint="commission + Market fees" ValueColour="#4D7300" />
+    <StatCard Icon="@Icons.Material.Filled.PendingActions" Value="@_waiting.ToString()" Label="Waiting for staff" Hint="reports, papers, failed trips" ValueColour="@(_waiting > 0 ? "#9A5B00" : "#0F1B38")" />
+    <StatCard Icon="@Icons.Material.Filled.BugReport" Value="@_errors.ToString()" Label="App errors" Hint="both apps, today" />
+</div>
+
+<div class="d-flex flex-wrap gap-4 mb-4 align-start">
+    @foreach (var panel in _panels)
+    {
+        <div class="efu-card d-flex flex-column gap-4" style="flex:1 1 520px">
+            <div class="d-flex flex-wrap gap-3 align-center justify-space-between">
+                <div class="d-flex gap-3 align-center">
+                    <div class="efu-stat-icon"><MudIcon Icon="@(panel.App == ProductApp.EfuLogistix ? Icons.Material.Filled.LocalShipping : Icons.Material.Filled.Chat)" /></div>
+                    <div><div style="font-size:20px;font-weight:800">@panel.App</div><div class="efu-muted">@panel.Subtitle</div></div>
+                </div>
+                <Pill Kind="@panel.StatusKind">@panel.StatusText</Pill>
+            </div>
+
+            @if (!panel.Configured)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Not connected yet. Add the @panel.App settings in Azure (see README, "Connect the apps").</MudAlert>
+            }
+
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var t in panel.Tiles)
+                {
+                    <div style="flex:1 1 110px;background:#F3F5F9;border-radius:12px;padding:12px">
+                        <div class="efu-label">@t.Label</div>
+                        <div style="font-size:22px;font-weight:800;white-space:nowrap">@t.Value</div>
+                    </div>
+                }
+            </div>
+
+            <div>
+                <div class="efu-label mb-1">Last 7 days</div>
+                <MudChart ChartType="ChartType.Line" ChartSeries="panel.Series" XAxisLabels="_days" Width="100%" Height="220px" ChartOptions="_lineOptions" />
+            </div>
+
+            <div>
+                <div class="efu-label mb-1">Needs attention</div>
+                @foreach (var a in panel.Alerts)
+                {
+                    <div class="d-flex gap-3 py-2" style="border-bottom:1px solid #DCE1EA">
+                        <span class="efu-dot mt-2" style="background:@a.Colour;flex:0 0 10px"></span>
+                        <div><b style="font-size:14px">@a.Title</b><div class="efu-muted">@a.Hint</div></div>
+                    </div>
+                }
+                @if (panel.Alerts.Count == 0) { <div class="efu-muted">Nothing waiting.</div> }
+            </div>
+
+            @if (!string.IsNullOrEmpty(panel.AdminUrl))
+            {
+                <MudButton Variant="Variant.Outlined" Href="@panel.AdminUrl" Target="_blank" Class="align-self-start">Open @panel.App admin</MudButton>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private sealed record AppTile(string Label, string Value);
+    private sealed record AppAlert(string Title, string Hint, string Colour);
+    private sealed class AppPanel
+    {
+        public ProductApp App { get; init; }
+        public string Subtitle { get; init; } = "";
+        public bool Configured { get; init; }
+        public string StatusText { get; init; } = "";
+        public string StatusKind { get; init; } = "plain";
+        public string? AdminUrl { get; init; }
+        public List<AppTile> Tiles { get; } = [];
+        public List<ChartSeries> Series { get; } = [];
+        public List<AppAlert> Alerts { get; } = [];
+    }
+
+    private readonly ChartOptions _lineOptions = new() { ChartPalette = ["#1E3A78", "#7DA80F"], YAxisTicks = 4 };
+    private string[] _days = [];
+    private List<AppPanel> _panels = [];
+    private int _peopleAll, _peopleBoth, _waiting;
+    private decimal _incomeToday, _errors;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var days = Enumerable.Range(0, 7).Select(i => today.AddDays(i - 6)).ToArray();
+        _days = days.Select(d => d.ToDateTime(TimeOnly.MinValue).ToString("ddd")).ToArray();
+
+        var stats = await db.AppStats.AsNoTracking().Where(s => s.Day >= days[0]).ToListAsync();
+        var states = await db.AppSyncStates.AsNoTracking().ToListAsync();
+        decimal V(ProductApp app, string key, DateOnly? day = null) =>
+            stats.Where(s => s.App == app && s.Key == key && s.Day == (day ?? today)).Select(s => s.Value).FirstOrDefault();
+        double[] Week(ProductApp app, string key) => days.Select(d => (double)V(app, key, d)).ToArray();
+
+        _panels = [];
+        foreach (var app in Enum.GetValues<ProductApp>())
+        {
+            var cfg = AppsConfig.CurrentValue.For(app);
+            var st = states.FirstOrDefault(s => s.App == app);
+            var (text, kind) = !cfg.IsConfigured ? ("Not connected", "plain")
+                : st?.LastError is not null ? ("Last read failed", "red")
+                : st?.LastSuccessAt is null ? ("Waiting for first read", "warn")
+                : ($"Read {st.LastSuccessAt.Value.ToLocalTime():HH:mm}", "lime");
+
+            var p = new AppPanel
+            {
+                App = app,
+                Subtitle = app == ProductApp.EfuLogistix ? "Fleet app · passengers, drivers, owners" : "Chat, feed, reels and Market",
+                Configured = cfg.IsConfigured, StatusText = text, StatusKind = kind, AdminUrl = cfg.AdminUrl
+            };
+
+            if (app == ProductApp.EfuLogistix)
+            {
+                p.Tiles.AddRange([
+                    new("Trips today", V(app, AppStatKeys.TripsCompleted).ToString("#,0")),
+                    new("Seat bookings", V(app, AppStatKeys.SeatBookings).ToString("#,0")),
+                    new("Drivers on duty", V(app, AppStatKeys.DriversOnDuty).ToString("#,0")),
+                    new("App errors", V(app, AppStatKeys.AppErrors).ToString("#,0"))]);
+                p.Series.Add(new ChartSeries { Name = "Trips", Data = Week(app, AppStatKeys.TripsCompleted) });
+                p.Series.Add(new ChartSeries { Name = "Seat bookings", Data = Week(app, AppStatKeys.SeatBookings) });
+                AddAlert(p, V(app, AppStatKeys.LowBalanceOwners), "owners have low wallet balances", "Finance helper sends top-up reminders", "#9A5B00");
+                AddAlert(p, V(app, AppStatKeys.FailedTrips), "failed trips today", "Reports waiting in the EfuLogistix admin", "#B42318");
+                AddAlert(p, V(app, AppStatKeys.PapersToCheck), "vehicle or driver papers to check", "Waiting for the admin", "#1E3A78");
+            }
+            else
+            {
+                p.Tiles.AddRange([
+                    new("Active users", V(app, AppStatKeys.ActiveUsers).ToString("#,0")),
+                    new("New sign-ups", V(app, AppStatKeys.NewUsers).ToString("#,0")),
+                    new("Market listings", V(app, AppStatKeys.ListingsNew).ToString("#,0")),
+                    new("Reports", V(app, AppStatKeys.ReportsOpen).ToString("#,0"))]);
+                p.Series.Add(new ChartSeries { Name = "New sign-ups", Data = Week(app, AppStatKeys.NewUsers) });
+                p.Series.Add(new ChartSeries { Name = "Market listings", Data = Week(app, AppStatKeys.ListingsNew) });
+                AddAlert(p, V(app, AppStatKeys.ReportsOpen), "reported posts or people", "Needs a moderator", "#B42318");
+                AddAlert(p, V(app, AppStatKeys.ListingsPending), "Market listings to approve", "In the EfuChat admin", "#9A5B00");
+            }
+            _panels.Add(p);
+        }
+
+        _incomeToday = V(ProductApp.EfuLogistix, AppStatKeys.Commission) + V(ProductApp.EfuChat, AppStatKeys.MarketFees);
+        _errors = V(ProductApp.EfuLogistix, AppStatKeys.AppErrors) + V(ProductApp.EfuChat, AppStatKeys.AppErrors);
+        _waiting = (int)(V(ProductApp.EfuLogistix, AppStatKeys.FailedTrips) + V(ProductApp.EfuLogistix, AppStatKeys.PapersToCheck)
+                         + V(ProductApp.EfuChat, AppStatKeys.ReportsOpen) + V(ProductApp.EfuChat, AppStatKeys.ListingsPending));
+
+        var people = await db.AppPeople.AsNoTracking().Select(p => new { p.App, p.Phone }).ToListAsync();
+        _peopleAll = people.Select(p => p.Phone).Distinct().Count();
+        _peopleBoth = people.GroupBy(p => p.Phone).Count(g => g.Select(x => x.App).Distinct().Count() > 1);
+    }
+
+    private static void AddAlert(AppPanel p, decimal count, string what, string hint, string colour)
+    {
+        if (count > 0) p.Alerts.Add(new AppAlert($"{count:#,0} {what}", hint, colour));
+    }
+}

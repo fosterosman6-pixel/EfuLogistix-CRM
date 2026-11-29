@@ -1,0 +1,68 @@
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+
+@* One person across EfuLogistix and EfuChat, matched by phone number. Shown only to roles with "Across our apps". *@
+@if (_rows.Count > 0)
+{
+    <div class="efu-card mb-4">
+        <h2 class="efu-h2 mb-3">Across our apps</h2>
+        <div class="d-flex flex-wrap gap-3">
+            @foreach (var r in _rows)
+            {
+                <div style="flex:1 1 220px;border:1px solid #DCE1EA;border-radius:12px;padding:12px">
+                    <div class="d-flex justify-space-between gap-2 align-center">
+                        <b style="font-size:14px">@Title(r)</b>
+                        <Pill Kind="@(IsActive(r) ? "lime" : "plain")">@(IsActive(r) ? "Active" : "Quiet")</Pill>
+                    </div>
+                    <div class="efu-muted mt-1">@Detail(r)</div>
+                </div>
+            }
+            <div style="flex:1 1 220px;border:1px solid #DCE1EA;border-radius:12px;padding:12px">
+                <div class="d-flex justify-space-between gap-2 align-center">
+                    <b style="font-size:14px">Messages</b>
+                    <Pill Kind="@(_rows.Any(r => r.MessagesConsent) || SmsConsent ? "blue" : "plain")">@(_rows.Any(r => r.MessagesConsent) || SmsConsent ? "Opted in" : "Not opted in")</Pill>
+                </div>
+                <div class="efu-muted mt-1">@ConsentText()</div>
+            </div>
+        </div>
+        <div class="efu-muted mt-2">Matched by phone number. Updated every hour from the apps.</div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string? Phone { get; set; }
+    [Parameter] public bool SmsConsent { get; set; }
+
+    private List<AppPerson> _rows = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var phone = AppStatKeys.NormalizePhone(Phone);
+        if (phone.Length < 9) { _rows = []; return; }
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _rows = await db.AppPeople.AsNoTracking().Where(p => p.Phone == phone).OrderBy(p => p.App).ToListAsync();
+    }
+
+    private static bool IsActive(AppPerson r) => r.LastActiveAt >= DateTime.UtcNow.AddDays(-30);
+
+    private static string Title(AppPerson r) => r.App == ProductApp.EfuChat
+        ? "EfuChat user"
+        : $"EfuLogistix {(string.IsNullOrEmpty(r.Role) ? "user" : r.Role)}";
+
+    private static string Detail(AppPerson r)
+    {
+        var parts = new List<string>();
+        if (r.App == ProductApp.EfuLogistix) parts.Add($"{r.Count} trips or bookings");
+        else parts.Add($"{r.Count} Market sales");
+        if (r.LastActiveAt is not null) parts.Add($"last active {r.LastActiveAt.Value.ToLocalTime():d MMM}");
+        if (r.JoinedAt is not null) parts.Add($"since {r.JoinedAt.Value.ToLocalTime():MMM yyyy}");
+        return string.Join(" · ", parts);
+    }
+
+    private string ConsentText()
+    {
+        var parts = new List<string>();
+        if (SmsConsent || _rows.Any(r => r.App == ProductApp.EfuLogistix && r.MessagesConsent)) parts.Add("Yes to SMS");
+        if (_rows.Any(r => r.App == ProductApp.EfuChat && r.MessagesConsent)) parts.Add("Yes to EfuChat messages");
+        return parts.Count == 0 ? "Has not said yes to messages" : string.Join(" · ", parts);
+    }
+}

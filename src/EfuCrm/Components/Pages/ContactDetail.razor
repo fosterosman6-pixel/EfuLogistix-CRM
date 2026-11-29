@@ -36,6 +36,11 @@ else
         }
     </div>
 
+    @if (_seesApps)
+    {
+        <AcrossApps Phone="@_contact.Phone" SmsConsent="_contact.SmsConsent" />
+    }
+
     @if (_card is not null)
     {
         var stages = Stages.For(_card.Pipeline);
@@ -137,7 +142,7 @@ else
 
     private Contact? _contact;
     private PipelineCard? _card;
-    private bool _canEdit, _canEditPipeline;
+    private bool _canEdit, _canEditPipeline, _seesApps;
     private string _byName = "";
     private ActivityKind _kind = ActivityKind.Note;
     private string? _text;
@@ -151,6 +156,7 @@ else
         var access = await Permissions.CurrentAsync();
         _byName = access.DisplayName;
         _canEdit = access.Can(Features.Contacts, AccessLevel.Edit);
+        _seesApps = access.Can(Features.AppsPeople);
         await LoadAsync();
         _canEditPipeline = _card is not null && access.Can(FeatureFor(_card.Pipeline), AccessLevel.Edit);
     }

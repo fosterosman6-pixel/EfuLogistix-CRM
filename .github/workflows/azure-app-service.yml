@@ -30,17 +30,21 @@ jobs:
       - name: Compile check
         run: dotnet build EfuCrm.sln -c Release
 
-      # Creates the database tables file once, if it does not exist yet, and commits it.
-      - name: Create first database migration
-        if: ${{ github.event_name == 'push' && hashFiles('src/EfuCrm/Data/Migrations/*.cs') == '' }}
+      # Creates a database migration when the data model changed and none was added, then commits it.
+      - name: Add database migration if the model changed
+        if: ${{ github.event_name == 'push' }}
         run: |
           dotnet tool install --global dotnet-ef --version 8.0.*
           export PATH="$PATH:$HOME/.dotnet/tools"
-          dotnet ef migrations add Initial --project src/EfuCrm/EfuCrm.csproj --output-dir Data/Migrations
+          if dotnet ef migrations has-pending-model-changes --project src/EfuCrm/EfuCrm.csproj; then
+            echo "Database model unchanged."
+            exit 0
+          fi
+          dotnet ef migrations add "Update$(date -u +%Y%m%d%H%M)" --project src/EfuCrm/EfuCrm.csproj --output-dir Data/Migrations
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/EfuCrm/Data/Migrations
-          git commit -m "Add Initial database migration"
+          git commit -m "Add database migration for model changes"
           git push
       - name: Publish
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}

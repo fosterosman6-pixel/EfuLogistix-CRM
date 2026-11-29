@@ -1,6 +1,7 @@
 using EfuCrm.Components;
 using EfuCrm.Components.Account;
 using EfuCrm.Data;
+using EfuCrm.Integrations;
 using EfuCrm.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -54,6 +55,11 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddDefaultTokenProviders();
 
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
+
+// Read EfuLogistix and EfuChat every hour (read-only). Settings: Apps__EfuLogistix__*, Apps__EfuChat__*.
+builder.Services.Configure<AppsOptions>(builder.Configuration.GetSection("Apps"));
+builder.Services.AddHttpClient<AppSyncService>(c => c.Timeout = TimeSpan.FromSeconds(60));
+builder.Services.AddHostedService<AppSyncWorker>();
 
 // Behind Cloudflare and Azure: trust the forwarded scheme and client address.
 builder.Services.Configure<ForwardedHeadersOptions>(options =>

@@ -19,6 +19,9 @@ public enum CampaignStatus { Draft, WaitingApproval, Scheduled, Sent, Declined }
 
 public enum CampaignAudience { VehicleOwners, Drivers, Passengers, BusinessClients }
 
+/// <summary>How a campaign reaches people. EfuChat messages are free; SMS reaches people without EfuChat.</summary>
+public enum CampaignChannel { Sms, EfuChat, EfuChatThenSms }
+
 /// <summary>A person, company or funder you are growing the business with.</summary>
 public class Contact
 {
@@ -185,6 +188,8 @@ public class SmsCampaign
     public string Name { get; set; } = "";
 
     public CampaignAudience Audience { get; set; }
+
+    public CampaignChannel Channel { get; set; } = CampaignChannel.EfuChatThenSms;
 
     [MaxLength(30)]
     public string Language { get; set; } = "Chichewa";

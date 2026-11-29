@@ -4,12 +4,12 @@
 @inject PermissionService Permissions
 @inject ISnackbar Snackbar
 
-<PageHeader Title="Marketing" Subtitle="Lead sources, SMS campaigns and rank visits" />
+<PageHeader Title="Marketing" Subtitle="Lead sources, SMS and EfuChat campaigns, and rank visits" />
 
 <div class="d-flex flex-wrap gap-4 mb-4">
     <StatCard Icon="@Icons.Material.Filled.PersonAdd" Value="@_leadsMonth.ToString()" Label="New leads" Hint="this month so far" />
     <StatCard Icon="@Icons.Material.Filled.CheckCircle" Value="@_wonMonth.ToString()" Label="Signed up from leads" Hint="owners, drivers, clients" ValueColour="#4D7300" />
-    <StatCard Icon="@Icons.Material.Filled.Sms" Value="@(_smsSentMonth.ToString("#,0"))" Label="SMS sent" Hint="this month" />
+    <StatCard Icon="@Icons.Material.Filled.Sms" Value="@(_smsSentMonth.ToString("#,0"))" Label="Messages sent" Hint="SMS and EfuChat, this month" />
     <StatCard Icon="@Icons.Material.Filled.HourglassTop" Value="@_waiting.ToString()" Label="Waiting approval" Hint="campaigns" ValueColour="@(_waiting > 0 ? "#9A5B00" : "#0F1B38")" />
 </div>
 
@@ -34,19 +34,20 @@
 
 <div class="efu-card mb-4">
     <div class="d-flex justify-space-between align-center mb-2">
-        <h2 class="efu-h2">SMS campaigns</h2>
+        <h2 class="efu-h2">Campaigns</h2>
         @if (_canEdit)
         {
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => _composing = !_composing">New campaign</MudButton>
         }
     </div>
     <MudSimpleTable Dense="true" Elevation="0" Hover="true">
-        <thead><tr><th>Campaign</th><th>Sent</th><th>Replies</th><th>Sign-ups</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Campaign</th><th>Channel</th><th>Sent</th><th>Replies</th><th>Sign-ups</th><th>Status</th><th></th></tr></thead>
         <tbody>
             @foreach (var c in _campaigns)
             {
                 <tr>
                     <td><b>@c.Name</b><div class="efu-muted">@c.Audience.Label() · @c.Language · by @c.CreatedByName</div></td>
+                    <td>@c.Channel.Label()</td>
                     <td>@(c.SentCount > 0 ? c.SentCount.ToString("#,0") : "—")</td>
                     <td>@(c.Replies > 0 ? c.Replies.ToString() : "—")</td>
                     <td>@(c.SignUps > 0 ? c.SignUps.ToString() : "—")</td>
@@ -60,7 +61,7 @@
                     </td>
                 </tr>
             }
-            @if (_campaigns.Count == 0) { <tr><td colspan="6" class="efu-muted">No campaigns yet.</td></tr> }
+            @if (_campaigns.Count == 0) { <tr><td colspan="7" class="efu-muted">No campaigns yet.</td></tr> }
         </tbody>
     </MudSimpleTable>
 </div>
@@ -69,14 +70,23 @@
     @if (_composing)
     {
         <div class="efu-card" style="flex:3 1 520px">
-            <h2 class="efu-h2 mb-3">New SMS campaign</h2>
+            <h2 class="efu-h2 mb-3">New campaign</h2>
             <MudGrid Spacing="2">
                 <MudItem xs="12"><MudTextField @bind-Value="_draft.Name" Label="Campaign name" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12">
+                    <MudSelect T="CampaignChannel" @bind-Value="_draft.Channel" Label="Channel" Variant="Variant.Outlined"
+                               HelperText="EfuChat messages are free. SMS reaches people who do not use EfuChat.">
+                        @foreach (var ch in Enum.GetValues<CampaignChannel>())
+                        {
+                            <MudSelectItem T="CampaignChannel" Value="ch">@ch.Label()</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
                 <MudItem xs="12" sm="7">
                     <MudSelect T="CampaignAudience" Value="_draft.Audience" ValueChanged="OnAudienceChanged" Label="Send to" Variant="Variant.Outlined">
                         @foreach (var a in Enum.GetValues<CampaignAudience>())
                         {
-                            <MudSelectItem T="CampaignAudience" Value="a">@a.Label() who said yes to SMS</MudSelectItem>
+                            <MudSelectItem T="CampaignAudience" Value="a">@a.Label() who said yes to messages</MudSelectItem>
                         }
                     </MudSelect>
                 </MudItem>
@@ -95,7 +105,7 @@
             </MudGrid>
             <div class="efu-muted mt-2">
                 @(_audienceCount is null ? "Passengers who said yes are counted from the fleet app when sending." : $"{_audienceCount:#,0} people in this list.")
-                Only people who ticked "Yes to SMS" are included. Campaigns go to the admin for approval before sending.
+                Only people who said yes to messages in EfuLogistix or EfuChat are included. Campaigns go to the admin for approval before sending.
             </div>
             <div class="d-flex gap-2 mt-3">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync" Disabled="@(string.IsNullOrWhiteSpace(_draft.Name) || string.IsNullOrWhiteSpace(_draft.Message))">Send for approval</MudButton>

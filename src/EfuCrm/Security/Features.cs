@@ -36,6 +36,10 @@ public static class Features
     public const string StaffPayroll = "staff.payroll";
     public const string AssetsOwn = "assets.own";
 
+    // Apps
+    public const string Apps = "apps.health";
+    public const string AppsPeople = "apps.people";
+
     // Admin
     public const string Roles = "admin.roles";
 
@@ -44,6 +48,7 @@ public static class Features
     public const string SectionProjects = "Projects";
     public const string SectionStaff = "Office staff";
     public const string SectionAssets = "Assets";
+    public const string SectionApps = "Apps";
     public const string SectionAdmin = "Admin";
 
     public static readonly IReadOnlyList<FeatureInfo> All =
@@ -66,6 +71,9 @@ public static class Features
         new(StaffPayroll, SectionStaff, "Payroll"),
 
         new(AssetsOwn, SectionAssets, "Items signed out to them", Note: "Sees only their own items"),
+
+        new(Apps, SectionApps, "Apps (EfuLogistix, EfuChat)", Note: "Daily numbers and what needs attention"),
+        new(AppsPeople, SectionApps, "Across our apps on contact pages", Note: "Trips, EfuChat use and opt-ins per person"),
 
         new(Roles, SectionAdmin, "Roles & access"),
     ];
