@@ -80,7 +80,7 @@ az webapp config set -g "$RG" -n "$APP" --web-sockets-enabled true --always-on t
 az webapp config connection-string set -g "$RG" -n "$APP" -t SQLAzure \
   --settings DefaultConnection="$CONN" -o none
 az webapp config appsettings set -g "$RG" -n "$APP" -o none --settings \
-  ASPNETCORE_ENVIRONMENT=Production \
+  ASPNETCORE_ENVIRONMENT=Production WEBSITE_RUN_FROM_PACKAGE=1 \
   Seed__AdminEmail="$ADMIN_EMAIL" Seed__AdminName="$ADMIN_NAME" Seed__AdminPassword="$ADMIN_PW" \
   Seed__SampleData=false
 unset ADMIN_PW ADMIN_PW2 SQL_PW CONN
