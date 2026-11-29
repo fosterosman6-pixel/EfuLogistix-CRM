@@ -1,5 +1,5 @@
-# Compile-check on every push and pull request. Deploy to Azure App Service only when you run it
-# by hand (Actions → "Build and deploy" → Run workflow) — nothing deploys by itself.
+# Compile-check on every push and pull request. Deploy to Azure App Service only when asked: run it by hand
+# (Actions → "Build and deploy" → Run workflow, tick Deploy) or push a commit whose message contains [deploy].
 name: Build and deploy
 
 on:
@@ -47,16 +47,16 @@ jobs:
           git commit -m "Add database migration for model changes"
           git push
       - name: Publish
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy]')) }}
         run: dotnet publish src/EfuCrm/EfuCrm.csproj -c Release -o ./publish --no-build
       - uses: actions/upload-artifact@v4
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy]')) }}
         with:
           name: app
           path: ./publish
 
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy]')) }}
     needs: build
     runs-on: ubuntu-latest
     environment: production
