@@ -1,0 +1,55 @@
+# Compile-check on every push and pull request. Deploy to Azure App Service only when you run it
+# by hand (Actions → "Build and deploy" → Run workflow) — nothing deploys by itself.
+name: Build and deploy
+
+on:
+  push:
+    branches: [ '**' ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy to Azure App Service after the build"
+        type: boolean
+        default: false
+
+env:
+  DOTNET_VERSION: "8.0.x"
+  APP_NAME: "efulogistix-crm"   # your Azure App Service name
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Compile check
+        run: dotnet build EfuCrm.sln -c Release
+      - name: Publish
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+        run: dotnet publish src/EfuCrm/EfuCrm.csproj -c Release -o ./publish --no-build
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+        with:
+          name: app
+          path: ./publish
+
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: ./publish
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.APP_NAME }}
+          # Azure portal → your App Service → Download publish profile → add it as a GitHub
+          # secret named AZURE_WEBAPP_PUBLISH_PROFILE.
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: ./publish

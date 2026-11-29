@@ -1,0 +1,242 @@
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject ISnackbar Snackbar
+
+@* Drag a card to the next stage. Only people with "Add & edit" on this feature can drag or add. *@
+<MudDropContainer @ref="_container" T="PipelineCard" Items="_cards"
+                  ItemsSelector="@((card, zone) => card.Stage.ToString() == zone)"
+                  ItemDropped="OnDroppedAsync"
+                  CanDrop="@((card, zone) => _canEdit)"
+                  Class="efu-board">
+    <ChildContent>
+        @for (var i = 0; i < _stages.Count; i++)
+        {
+            var stage = i;
+            <div class="efu-column">
+                <div class="d-flex align-center gap-2 mb-3">
+                    <span class="efu-dot" style="background:@Stages.Colours[Math.Min(stage, Stages.Colours.Length - 1)]"></span>
+                    <b style="font-size:14px">@_stages[stage]</b>
+                    <span class="efu-muted ml-auto">@_cards.Count(c => c.Stage == stage)</span>
+                </div>
+                @if (stage == _stages.Count - 1 && !string.IsNullOrEmpty(WonNote))
+                {
+                    <div class="mb-2" style="background:#EEF8D2;color:#4D7300;border-radius:8px;padding:6px 8px;font-weight:600;font-size:13px">@WonNote</div>
+                }
+                <MudDropZone T="PipelineCard" Identifier="@stage.ToString()" Class="efu-zone" />
+                @if (_canEdit && stage == 0)
+                {
+                    <MudButton Variant="Variant.Outlined" FullWidth="true" Class="mt-2" OnClick="() => _adding = true"
+                               StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+                }
+            </div>
+        }
+    </ChildContent>
+    <ItemRenderer>
+        <div class="efu-kcard">
+            <a href="contacts/@context.ContactId">@context.Contact?.Name</a>
+            @if (!string.IsNullOrEmpty(Line1(context)))
+            {
+                <div class="efu-muted">@Line1(context)</div>
+            }
+            @if (!string.IsNullOrEmpty(context.Details))
+            {
+                <div class="efu-muted">@context.Details</div>
+            }
+            <div class="d-flex flex-wrap gap-1 mt-2">
+                @if (context.Segment is not null)
+                {
+                    <Pill Kind="blue">@context.Segment.Value.Label()</Pill>
+                }
+                else if (!string.IsNullOrEmpty(context.VehicleType))
+                {
+                    <Pill Kind="@(context.Stage == _stages.Count - 1 ? "lime" : "plain")">@context.VehicleType</Pill>
+                }
+                @if (context.MonthlyValueMwk is not null)
+                {
+                    <Pill>@Stages.Mwk(context.MonthlyValueMwk)/month</Pill>
+                }
+            </div>
+        </div>
+    </ItemRenderer>
+</MudDropContainer>
+
+@if (_adding)
+{
+    <div class="efu-card mt-4" style="max-width:720px">
+        <h2 class="efu-h2 mb-3">Add to @_stages[0]</h2>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.Name" Label="Name" Variant="Variant.Outlined" Required="true" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.Phone" Label="Phone / WhatsApp" Variant="Variant.Outlined" /></MudItem>
+            @if (Pipeline == Pipeline.BusinessClient)
+            {
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="ClientSegment" @bind-Value="_new.Segment" Label="Service" Variant="Variant.Outlined">
+                        @foreach (var s in Enum.GetValues<ClientSegment>())
+                        {
+                            <MudSelectItem T="ClientSegment" Value="s">@s.Label()</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6"><MudNumericField T="decimal?" @bind-Value="_new.MonthlyValue" Label="Monthly value (MWK)" Variant="Variant.Outlined" /></MudItem>
+            }
+            else
+            {
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="string" @bind-Value="_new.VehicleType" Label="@(Pipeline == Pipeline.DriverRecruitment ? "Can drive" : "Vehicle type")" Variant="Variant.Outlined">
+                        @foreach (var v in Stages.VehicleTypes)
+                        {
+                            <MudSelectItem T="string" Value="v">@v</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                @if (Pipeline == Pipeline.OwnerRecruitment)
+                {
+                    <MudItem xs="12" sm="3"><MudNumericField T="int" @bind-Value="_new.VehicleCount" Label="How many" Min="1" Variant="Variant.Outlined" /></MudItem>
+                    <MudItem xs="12" sm="9"><MudTextField @bind-Value="_new.Route" Label="Route" Variant="Variant.Outlined" /></MudItem>
+                }
+            }
+            <MudItem xs="12" sm="6">
+                <MudSelect T="LeadSource" @bind-Value="_new.Source" Label="Where we met them" Variant="Variant.Outlined">
+                    @foreach (var s in Enum.GetValues<LeadSource>())
+                    {
+                        <MudSelectItem T="LeadSource" Value="s">@s.Label()</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.Details" Label="@DetailsLabel" Variant="Variant.Outlined" /></MudItem>
+        </MudGrid>
+        <div class="d-flex gap-2 mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="@string.IsNullOrWhiteSpace(_new.Name)">Save</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="() => _adding = false">Cancel</MudButton>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Pipeline Pipeline { get; set; }
+    [Parameter] public string FeatureKey { get; set; } = Features.Owners;
+    [Parameter] public ClientSegment? Segment { get; set; }
+    [Parameter] public string? WonNote { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private MudDropContainer<PipelineCard>? _container;
+    private List<PipelineCard> _cards = [];
+    private IReadOnlyList<string> _stages = [];
+    private bool _canEdit;
+    private bool _adding;
+    private string _byName = "";
+    private NewCard _new = new();
+    private ClientSegment? _loadedSegment;
+
+    private sealed class NewCard
+    {
+        public string Name { get; set; } = "";
+        public string? Phone { get; set; }
+        public string? VehicleType { get; set; }
+        public int VehicleCount { get; set; } = 1;
+        public string? Route { get; set; }
+        public string? Details { get; set; }
+        public ClientSegment Segment { get; set; }
+        public decimal? MonthlyValue { get; set; }
+        public LeadSource Source { get; set; } = LeadSource.RankVisit;
+    }
+
+    private string DetailsLabel => Pipeline switch
+    {
+        Pipeline.OwnerRecruitment => "Papers missing / notes",
+        Pipeline.DriverRecruitment => "Licence class and years",
+        _ => "What they need"
+    };
+
+    private string? Line1(PipelineCard c) => Pipeline switch
+    {
+        Pipeline.OwnerRecruitment => string.Join(" · ", new[] { c.VehicleCount > 1 ? $"{c.VehicleType} ×{c.VehicleCount}" : c.VehicleType, c.Route }.Where(x => !string.IsNullOrEmpty(x))),
+        Pipeline.DriverRecruitment => c.VehicleType is null ? null : $"Can drive: {c.VehicleType}",
+        _ => c.Summary
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _stages = Stages.For(Pipeline);
+        var access = await Permissions.CurrentAsync();
+        _canEdit = access.Can(FeatureKey, AccessLevel.Edit);
+        _byName = access.DisplayName;
+        await LoadAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_stages.Count > 0 && _loadedSegment != Segment) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loadedSegment = Segment;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var q = db.PipelineCards.Include(c => c.Contact).Where(c => c.Pipeline == Pipeline);
+        if (Segment is not null) q = q.Where(c => c.Segment == Segment);
+        _cards = await q.OrderByDescending(c => c.StageChangedAt).ToListAsync();
+        _container?.Refresh();
+    }
+
+    private async Task OnDroppedAsync(MudItemDropInfo<PipelineCard> info)
+    {
+        if (!_canEdit || info.Item is null) return;
+        var newStage = int.Parse(info.DropzoneIdentifier);
+        if (newStage == info.Item.Stage) return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var card = await db.PipelineCards.FirstAsync(c => c.Id == info.Item.Id);
+        var from = Stages.Name(Pipeline, card.Stage);
+        card.Stage = newStage;
+        card.StageChangedAt = DateTime.UtcNow;
+        if (newStage == Stages.Last(Pipeline) && card.WonAt is null) card.WonAt = DateTime.UtcNow;
+        db.Activities.Add(new Activity
+        {
+            ContactId = card.ContactId,
+            Kind = ActivityKind.StageChange,
+            Text = $"Moved from {from} to {Stages.Name(Pipeline, newStage)}",
+            ByName = _byName
+        });
+        await db.SaveChangesAsync();
+
+        info.Item.Stage = newStage;
+        Snackbar.Add($"{info.Item.Contact?.Name} moved to {Stages.Name(Pipeline, newStage)}", Severity.Success);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        if (!_canEdit || string.IsNullOrWhiteSpace(_new.Name)) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var contact = new Contact
+        {
+            Name = _new.Name.Trim(),
+            Phone = _new.Phone,
+            WhatsApp = _new.Phone,
+            Type = Pipeline == Pipeline.BusinessClient ? ContactType.Company : ContactType.Person,
+            Source = _new.Source,
+            Place = "Mangochi"
+        };
+        contact.Cards.Add(new PipelineCard
+        {
+            Pipeline = Pipeline,
+            Stage = 0,
+            VehicleType = _new.VehicleType,
+            VehicleCount = Math.Max(1, _new.VehicleCount),
+            Route = _new.Route,
+            Details = _new.Details,
+            Segment = Pipeline == Pipeline.BusinessClient ? _new.Segment : null,
+            MonthlyValueMwk = _new.MonthlyValue,
+            Summary = Pipeline == Pipeline.BusinessClient ? _new.Details : null
+        });
+        db.Contacts.Add(contact);
+        await db.SaveChangesAsync();
+
+        Snackbar.Add($"{contact.Name} added", Severity.Success);
+        _new = new NewCard();
+        _adding = false;
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
+}

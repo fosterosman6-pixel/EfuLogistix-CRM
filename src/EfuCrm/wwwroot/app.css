@@ -1,0 +1,73 @@
+/* EfuLogistix brand: navy #0A2253, lime #A6D41C, Open Sans. */
+html, body, .mud-typography, .mud-button, .mud-input, .mud-table, .mud-nav-link {
+    font-family: "Open Sans", "Segoe UI", system-ui, sans-serif;
+}
+
+body { background: #F3F5F9; color: #0F1B38; }
+
+.efu-page { padding: 24px 28px; max-width: 1280px; }
+@media (max-width: 600px) { .efu-page { padding: 16px; } }
+
+.efu-appbar { border-bottom: 1px solid #DCE1EA; }
+
+/* Side menu */
+.efu-drawer { border-right: 0 !important; }
+.efu-brand { display: flex; align-items: center; gap: 10px; padding: 20px 18px 16px; color: #fff; }
+.efu-brand-name { font-weight: 800; font-size: 15px; line-height: 1.2; }
+.efu-brand-sub { font-size: 12px; color: #C9D3E8; }
+.efu-nav { padding: 0 10px; }
+.efu-nav .mud-nav-link { border-radius: 12px; margin: 2px 0; font-weight: 600; color: #C9D3E8; }
+.efu-nav .mud-nav-link:hover { background: #1E3A78 !important; color: #fff; }
+.efu-nav .mud-nav-link.active,
+.efu-nav .mud-nav-link.active:hover { background: #A6D41C !important; color: #0A2253 !important; }
+.efu-nav .mud-nav-link.active .mud-nav-link-icon { color: #0A2253 !important; }
+
+.efu-logout { background: none; border: 0; width: 100%; text-align: left; padding: 8px 16px; font: 600 14px "Open Sans", sans-serif; color: #0F1B38; cursor: pointer; }
+.efu-logout:hover { background: #F3F5F9; }
+
+/* Cards and headings */
+.efu-card { background: #fff; border: 1px solid #DCE1EA; border-radius: 12px; padding: 16px; }
+.efu-h1 { font-size: 28px; line-height: 34px; font-weight: 800; margin: 0; }
+.efu-sub { color: #566079; margin: 2px 0 0; }
+.efu-h2 { font-size: 18px; font-weight: 700; margin: 0; }
+.efu-label { font-size: 12px; font-weight: 700; color: #566079; letter-spacing: .04em; text-transform: uppercase; }
+.efu-muted { color: #566079; font-size: 13px; }
+.efu-stat-value { font-size: 26px; font-weight: 800; line-height: 1.2; white-space: nowrap; }
+.efu-stat-icon { width: 48px; height: 48px; border-radius: 12px; background: #0A2253; color: #A6D41C; display: flex; align-items: center; justify-content: center; flex: 0 0 48px; }
+
+/* Pipeline board */
+.efu-board { display: flex; gap: 14px; overflow-x: auto; align-items: flex-start; padding-bottom: 6px; }
+.efu-column { flex: 1 1 240px; min-width: 240px; background: #E9EDF4; border-radius: 12px; padding: 12px; }
+.efu-zone { min-height: 80px; display: flex; flex-direction: column; gap: 10px; }
+.efu-kcard { background: #fff; border: 1px solid #DCE1EA; border-radius: 12px; padding: 12px; cursor: grab; }
+.efu-kcard a { color: #0F1B38; font-weight: 700; text-decoration: none; }
+.efu-dot { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
+
+/* Bars */
+.efu-bar-track { background: #F3F5F9; border-radius: 999px; height: 12px; }
+.efu-bar-fill { height: 12px; border-radius: 999px; }
+
+/* Sign-in pages (server-rendered, Bootstrap) */
+.efu-auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0A2253; padding: 16px; }
+.efu-auth-card { background: #fff; border-radius: 16px; padding: 28px; width: 100%; max-width: 440px; }
+.efu-auth-brand { display: flex; gap: 12px; align-items: center; margin-bottom: 20px; }
+.efu-auth-name { font-weight: 800; color: #0A2253; }
+.efu-auth-sub { color: #566079; font-size: 13px; }
+.efu-auth-title { font-size: 24px; font-weight: 800; margin-bottom: 16px; }
+.efu-btn { background: #0A2253; color: #fff; border-radius: 12px; }
+.efu-btn:hover { background: #1E3A78; color: #fff; }
+.efu-auth a { color: #4D7300; }
+
+/* Blazor defaults */
+.valid.modified:not([type=checkbox]) { outline: 1px solid #4D7300; }
+.invalid { outline: 1px solid #B42318; }
+.validation-message { color: #B42318; }
+#blazor-error-ui { background: #FFF4E0; bottom: 0; box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2); display: none; left: 0; padding: 0.6rem 1.25rem 0.7rem 1.25rem; position: fixed; width: 100%; z-index: 2000; }
+#blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: 0.75rem; top: 0.5rem; }
+
+/* Roles & access table */
+.efu-matrix { width: 100%; border-collapse: collapse; font-size: 14px; }
+.efu-matrix th { font-size: 12px; color: #566079; font-weight: 700; padding: 10px 8px; border-bottom: 1px solid #DCE1EA; white-space: nowrap; text-align: center; }
+.efu-matrix td { padding: 10px 8px; border-bottom: 1px solid #DCE1EA; vertical-align: middle; }
+.efu-matrix-section td { background: #F3F5F9; font-weight: 800; font-size: 13px; letter-spacing: .03em; text-transform: uppercase; color: #0A2253; }
+.efu-matrix input[type=radio], .efu-matrix input[type=checkbox] { width: 20px; height: 20px; accent-color: #0A2253; cursor: pointer; }

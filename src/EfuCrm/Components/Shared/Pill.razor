@@ -1,0 +1,21 @@
+@* A small coloured label. Kinds: plain, lime, navy, blue, warn, red. *@
+<span style="display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;@Style">@ChildContent</span>
+
+@code {
+    [Parameter] public string Kind { get; set; } = "plain";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Style => Kind switch
+    {
+        "lime" => "background:#EEF8D2;color:#4D7300",
+        "navy" => "background:#0A2253;color:#fff",
+        "blue" => "background:#E6ECF8;color:#1E3A78",
+        "warn" => "background:#FFF4E0;color:#9A5B00",
+        "red" => "background:#FDECEA;color:#B42318",
+        _ => "background:#F3F5F9;color:#0F1B38"
+    };
+
+    /// <summary>Pill kind for a pipeline stage: last stage lime, earlier ones calmer.</summary>
+    public static string ForStage(Pipeline p, int stage) =>
+        stage == Stages.Last(p) ? "lime" : stage == Stages.Last(p) - 1 ? "warn" : stage == 0 ? "plain" : "blue";
+}

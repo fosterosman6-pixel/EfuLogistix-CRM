@@ -1,0 +1,115 @@
+@* Feature-by-feature access table: No access / View / Add & edit / Delete, plus Approve where it applies. *@
+<div style="overflow-x:auto">
+    <table class="efu-matrix">
+        <thead>
+            <tr>
+                <th style="text-align:left">Feature</th>
+                @foreach (var l in Levels)
+                {
+                    <th>@l.Label</th>
+                }
+                <th>Approve</th>
+                @if (!Compact) { <th style="text-align:left">Menu</th> }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var section in Features.BySection())
+            {
+                var sectionName = section.Key;
+                var on = section.Any(f => Values[f.Key].Level > AccessLevel.None);
+                <tr class="efu-matrix-section">
+                    <td colspan="@(Compact ? 6 : 7)">
+                        <div class="d-flex justify-space-between align-center">
+                            <span>@sectionName</span>
+                            <label style="font-weight:600;font-size:13px;text-transform:none;letter-spacing:0">
+                                <input type="checkbox" checked="@on" @onchange="e => ToggleSection(section, (bool)e.Value!)" /> Section on
+                            </label>
+                        </div>
+                    </td>
+                </tr>
+                @foreach (var f in section)
+                {
+                    var feature = f;
+                    var cell = Values[feature.Key];
+                    <tr>
+                        <td style="padding-left:24px;min-width:200px">
+                            @feature.Name
+                            @if (!string.IsNullOrEmpty(feature.Note)) { <div class="efu-muted">@feature.Note</div> }
+                        </td>
+                        @foreach (var l in Levels)
+                        {
+                            var level = l.Level;
+                            <td style="text-align:center">
+                                <input type="radio" name="@($"m-{_id}-{feature.Key}")" checked="@(cell.Level == level)"
+                                       aria-label="@($"{feature.Name}: {l.Label}")" @onchange="() => Set(feature.Key, level)" />
+                            </td>
+                        }
+                        <td style="text-align:center">
+                            @if (feature.HasApprove)
+                            {
+                                <input type="checkbox" checked="@cell.Approve" aria-label="@($"{feature.Name}: Approve")"
+                                       @onchange="e => SetApprove(feature.Key, (bool)e.Value!)" />
+                            }
+                            else
+                            {
+                                <span class="efu-muted">—</span>
+                            }
+                        </td>
+                        @if (!Compact)
+                        {
+                            <td>
+                                @if (cell.Level > AccessLevel.None) { <Pill Kind="lime">In menu</Pill> }
+                                else { <Pill>Hidden</Pill> }
+                            </td>
+                        }
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    public sealed class Cell
+    {
+        public AccessLevel Level { get; set; }
+        public bool Approve { get; set; }
+    }
+
+    private sealed record LevelCol(AccessLevel Level, string Label);
+
+    private static readonly LevelCol[] Levels =
+    [
+        new(AccessLevel.None, "No access"), new(AccessLevel.View, "View"), new(AccessLevel.Edit, "Add & edit"), new(AccessLevel.Delete, "Delete")
+    ];
+
+    private readonly string _id = Guid.NewGuid().ToString("N")[..6];
+
+    [Parameter, EditorRequired] public Dictionary<string, Cell> Values { get; set; } = new();
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public bool Compact { get; set; }
+
+    private async Task Set(string key, AccessLevel level)
+    {
+        Values[key].Level = level;
+        if (level == AccessLevel.None) Values[key].Approve = false;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task SetApprove(string key, bool on)
+    {
+        Values[key].Approve = on;
+        if (on && Values[key].Level == AccessLevel.None) Values[key].Level = AccessLevel.View;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task ToggleSection(IEnumerable<FeatureInfo> section, bool on)
+    {
+        foreach (var f in section)
+        {
+            if (on && Values[f.Key].Level == AccessLevel.None) Values[f.Key].Level = AccessLevel.View;
+            if (!on) { Values[f.Key].Level = AccessLevel.None; Values[f.Key].Approve = false; }
+        }
+        await OnChanged.InvokeAsync();
+    }
+}

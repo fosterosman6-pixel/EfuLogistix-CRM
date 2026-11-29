@@ -1,0 +1,224 @@
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject ISnackbar Snackbar
+
+<MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4" Class="efu-tabs">
+    <MudTabPanel Text="Overview">
+        <div class="d-flex flex-wrap gap-3 align-end mb-4">
+            <MudSelect T="string" Value="_vehicle" ValueChanged="OnVehicleChanged" Label="Vehicle type" Margin="Margin.Dense" Variant="Variant.Outlined" Style="min-width:180px">
+                <MudSelectItem T="string" Value="@All">All</MudSelectItem>
+                @foreach (var v in Stages.VehicleTypes)
+                {
+                    <MudSelectItem T="string" Value="v">@v</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="int" Value="_months" ValueChanged="OnPeriodChanged" Label="Period" Margin="Margin.Dense" Variant="Variant.Outlined" Style="min-width:160px">
+                <MudSelectItem T="int" Value="12">This year</MudSelectItem>
+                <MudSelectItem T="int" Value="6">Last 6 months</MudSelectItem>
+                <MudSelectItem T="int" Value="1">This month</MudSelectItem>
+            </MudSelect>
+        </div>
+
+        <div class="d-flex flex-wrap gap-4 mb-4">
+            @for (var i = 0; i < _stages.Count; i++)
+            {
+                var s = i;
+                <StatCard Icon="@StageIcons[s]" Value="@(_reached[s].ToString("#,0"))" Label="@_stages[s]"
+                          Hint="@StageHints[s]" ValueColour="@(s == _stages.Count - 2 ? "#9A5B00" : "#0F1B38")" />
+            }
+        </div>
+
+        <div class="d-flex flex-wrap gap-4 mb-4">
+            <div class="efu-card" style="flex:1 1 360px">
+                <h2 class="efu-h2 mb-3">Where @PeopleWord are now</h2>
+                <div class="d-flex flex-wrap align-center gap-4">
+                    <MudChart ChartType="ChartType.Donut" Width="200px" Height="200px" InputData="_now" InputLabels="_stageLabels" ChartOptions="_donutOptions" LegendPosition="Position.Right" />
+                </div>
+                <div class="efu-muted mt-2">@_now.Sum().ToString("#,0") in the pipeline today</div>
+            </div>
+            <div class="efu-card" style="flex:2 1 480px">
+                <h2 class="efu-h2 mb-1">Recruitment trend</h2>
+                <MudChart ChartType="ChartType.Line" ChartSeries="_trend" XAxisLabels="_monthLabels" Width="100%" Height="260px" ChartOptions="_lineOptions" />
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-4 align-start">
+            @if (Pipeline == Pipeline.OwnerRecruitment)
+            {
+                <div class="efu-card" style="flex:1 1 460px">
+                    <div class="d-flex justify-space-between align-center mb-2">
+                        <h2 class="efu-h2">Vehicles needed</h2>
+                        <Pill Kind="lime">Who to recruit next</Pill>
+                    </div>
+                    <MudSimpleTable Dense="true" Elevation="0" Hover="true">
+                        <thead><tr><th>Route</th><th>Vehicle type</th><th>Target</th><th>Signed</th><th>Still need</th></tr></thead>
+                        <tbody>
+                            @foreach (var n in _needs)
+                            {
+                                <tr>
+                                    <td><b>@n.Route</b></td><td>@n.VehicleType</td><td>@n.Target</td><td>@n.Signed</td>
+                                    <td><b style="color:@(n.Gap >= 3 ? "#B42318" : "#0F1B38")">@n.Gap</b></td>
+                                </tr>
+                            }
+                            @if (_needs.Count > 0)
+                            {
+                                <tr><td><b>Total</b></td><td></td><td><b>@_needs.Sum(n => n.Target)</b></td><td><b>@_needs.Sum(n => n.Signed)</b></td><td><b>@_needs.Sum(n => n.Gap)</b></td></tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                    @if (_canEdit)
+                    {
+                        <div class="d-flex flex-wrap gap-2 align-end mt-3">
+                            <MudTextField @bind-Value="_needRoute" Label="Route" Margin="Margin.Dense" Variant="Variant.Outlined" Style="min-width:200px" />
+                            <MudSelect T="string" @bind-Value="_needVehicle" Label="Vehicle" Margin="Margin.Dense" Variant="Variant.Outlined" Style="min-width:140px">
+                                @foreach (var v in Stages.VehicleTypes)
+                                {
+                                    <MudSelectItem T="string" Value="v">@v</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <MudNumericField T="int" @bind-Value="_needTarget" Label="Target" Min="1" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:100px" />
+                            <MudButton Variant="Variant.Outlined" OnClick="SaveNeedAsync" Disabled="@(string.IsNullOrWhiteSpace(_needRoute) || _needVehicle is null)">Set target</MudButton>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="efu-card" style="flex:1 1 360px">
+                    <h2 class="efu-h2 mb-2">After hiring</h2>
+                    <p class="efu-muted mb-0">Hired drivers move to the fleet app, where the office assigns them a vehicle and introduces them to the owner.</p>
+                </div>
+            }
+
+            <div class="efu-card" style="flex:1 1 460px">
+                <h2 class="efu-h2 mb-2">Recent @PeopleWord</h2>
+                <MudSimpleTable Dense="true" Elevation="0" Hover="true">
+                    <thead><tr><th>Name</th><th>@(Pipeline == Pipeline.DriverRecruitment ? "Can drive" : "Vehicles")</th><th>Added</th><th>Status</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in _recent)
+                        {
+                            <tr>
+                                <td><a href="contacts/@c.ContactId" style="font-weight:700;color:#0F1B38;text-decoration:none">@c.Contact?.Name</a>
+                                    @if (!string.IsNullOrEmpty(c.Details)) { <div class="efu-muted">@c.Details</div> }</td>
+                                <td>@(c.VehicleCount > 1 ? $"{c.VehicleType} ×{c.VehicleCount}" : c.VehicleType)</td>
+                                <td class="efu-muted">@c.CreatedAt.ToLocalTime().ToString("d MMM")</td>
+                                <td><Pill Kind="@Pill.ForStage(Pipeline, c.Stage)">@Stages.Name(Pipeline, c.Stage)</Pill></td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+        </div>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Board">
+        <PipelineBoard Pipeline="Pipeline" FeatureKey="@FeatureKey" OnChanged="LoadAsync"
+                       WonNote="@(Pipeline == Pipeline.OwnerRecruitment ? "Moves to the fleet app for vehicle checks" : Pipeline == Pipeline.DriverRecruitment ? "Moves to the fleet app to be assigned a vehicle" : null)" />
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    [Parameter, EditorRequired] public Pipeline Pipeline { get; set; }
+    [Parameter, EditorRequired] public string FeatureKey { get; set; } = "";
+
+    private const string All = "All";
+    private string _vehicle = All;
+    private int _months = 12;
+
+    private IReadOnlyList<string> _stages = [];
+    private string[] _stageLabels = [];
+    private int[] _reached = [];
+    private double[] _now = [];
+    private List<ChartSeries> _trend = [];
+    private string[] _monthLabels = [];
+    private List<PipelineCard> _recent = [];
+    private List<NeedRow> _needs = [];
+    private bool _canEdit;
+
+    private string? _needRoute;
+    private string? _needVehicle;
+    private int _needTarget = 1;
+
+    private sealed record NeedRow(string Route, string VehicleType, int Target, int Signed)
+    {
+        public int Gap => Math.Max(0, Target - Signed);
+    }
+
+    private readonly ChartOptions _donutOptions = new() { ChartPalette = Stages.Colours };
+    private readonly ChartOptions _lineOptions = new() { ChartPalette = ["#1E3A78", "#7DA80F"], YAxisTicks = 2 };
+
+    private static readonly string[] StageIcons =
+        [Icons.Material.Filled.Person, Icons.Material.Filled.ThumbUp, Icons.Material.Filled.Description, Icons.Material.Filled.CheckCircle];
+
+    private string PeopleWord => Pipeline == Pipeline.DriverRecruitment ? "drivers" : "owners";
+
+    private string[] StageHints => Pipeline == Pipeline.DriverRecruitment
+        ? ["applied in this period", "licence and ID OK", "met at the office", "driving now"]
+        : ["owners in this period", "said yes to a meeting", "waiting on documents", "vehicles on the road"];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _stages = Stages.For(Pipeline);
+        _stageLabels = _stages.ToArray();
+        var access = await Permissions.CurrentAsync();
+        _canEdit = access.Can(FeatureKey, AccessLevel.Edit);
+        await LoadAsync();
+    }
+
+    private async Task OnVehicleChanged(string v) { _vehicle = v; await LoadAsync(); }
+    private async Task OnPeriodChanged(int m) { _months = m; await LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var q = db.PipelineCards.AsNoTracking().Include(c => c.Contact).Where(c => c.Pipeline == Pipeline);
+        if (_vehicle != All) q = q.Where(c => c.VehicleType == _vehicle);
+        var cards = await q.ToListAsync();
+
+        var now = DateTime.UtcNow;
+        var from = _months == 12 ? new DateTime(now.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                 : _months == 1 ? new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc)
+                 : now.AddMonths(-_months);
+        var inPeriod = cards.Where(c => c.CreatedAt >= from).ToList();
+
+        // "Reached" counts everyone who got at least this far in the period.
+        _reached = Enumerable.Range(0, _stages.Count).Select(i => inPeriod.Count(c => c.Stage >= i)).ToArray();
+        _now = Enumerable.Range(0, _stages.Count).Select(i => (double)cards.Count(c => c.Stage == i)).ToArray();
+
+        var months = Enumerable.Range(0, 6).Select(i => new DateTime(now.Year, now.Month, 1).AddMonths(i - 5)).ToArray();
+        _monthLabels = months.Select(m => m.ToString("MMM")).ToArray();
+        _trend =
+        [
+            new ChartSeries { Name = _stages[0], Data = months.Select(m => (double)cards.Count(c => c.CreatedAt.Year == m.Year && c.CreatedAt.Month == m.Month)).ToArray() },
+            new ChartSeries { Name = _stages[^1], Data = months.Select(m => (double)cards.Count(c => c.WonAt?.Year == m.Year && c.WonAt?.Month == m.Month)).ToArray() }
+        ];
+
+        _recent = cards.OrderByDescending(c => c.CreatedAt).Take(6).ToList();
+
+        if (Pipeline == Pipeline.OwnerRecruitment)
+        {
+            var needs = await db.RouteNeeds.AsNoTracking().OrderBy(n => n.Route).ThenBy(n => n.VehicleType).ToListAsync();
+            var allOwners = _vehicle == All ? cards : await db.PipelineCards.AsNoTracking().Where(c => c.Pipeline == Pipeline).ToListAsync();
+            var last = Stages.Last(Pipeline);
+            _needs = needs
+                .Where(n => _vehicle == All || n.VehicleType == _vehicle)
+                .Select(n => new NeedRow(n.Route, n.VehicleType, n.Target,
+                    allOwners.Where(c => c.Stage == last && c.Route == n.Route && c.VehicleType == n.VehicleType).Sum(c => c.VehicleCount)))
+                .ToList();
+        }
+    }
+
+    private async Task SaveNeedAsync()
+    {
+        if (!_canEdit || string.IsNullOrWhiteSpace(_needRoute) || _needVehicle is null) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var route = _needRoute.Trim();
+        var row = await db.RouteNeeds.FirstOrDefaultAsync(n => n.Route == route && n.VehicleType == _needVehicle);
+        if (row is null) db.RouteNeeds.Add(new RouteNeed { Route = route, VehicleType = _needVehicle, Target = _needTarget });
+        else row.Target = _needTarget;
+        await db.SaveChangesAsync();
+        Snackbar.Add("Target saved", Severity.Success);
+        _needRoute = null;
+        await LoadAsync();
+    }
+}
