@@ -452,6 +452,9 @@ namespace EfuCrm.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Route", "VehicleType")
+                        .IsUnique();
+
                     b.ToTable("RouteNeeds");
                 });
 
