@@ -20,6 +20,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # lets the job commit the first database migration back to the branch
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -27,6 +29,19 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Compile check
         run: dotnet build EfuCrm.sln -c Release
+
+      # Creates the database tables file once, if it does not exist yet, and commits it.
+      - name: Create first database migration
+        if: ${{ github.event_name == 'push' && hashFiles('src/EfuCrm/Data/Migrations/*.cs') == '' }}
+        run: |
+          dotnet tool install --global dotnet-ef --version 8.0.*
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          dotnet ef migrations add Initial --project src/EfuCrm/EfuCrm.csproj --output-dir Data/Migrations
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/EfuCrm/Data/Migrations
+          git commit -m "Add Initial database migration"
+          git push
       - name: Publish
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
         run: dotnet publish src/EfuCrm/EfuCrm.csproj -c Release -o ./publish --no-build

@@ -62,7 +62,7 @@ The app trusts forwarded headers, so sign-in and HTTPS work behind Cloudflare an
 
 ## Not done yet
 
-- Database migrations must be created once (`dotnet ef migrations add Initial`) and committed.
+- The first database migration is created automatically by GitHub Actions on the next push (if missing).
 - SMS sending through Airtel/TNM: approved campaigns wait as *Scheduled*.
 - Passenger SMS list comes from the fleet app.
 - ERP screens (Finance, Projects, Office staff, Assets).
