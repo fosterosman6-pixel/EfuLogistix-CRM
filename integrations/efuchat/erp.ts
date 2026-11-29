@@ -1,10 +1,6 @@
 /**
  * Read-only numbers for the EfuLogistix and Technologies back office (ERP).
- *
- * Copy this file to EfuChat `functions/src/erp.ts` and add to `functions/src/index.ts`:
- *   export { erpSummary, erpPeople } from './erp.js';
- * Then set the secret once:  firebase functions:secrets:set ERP_READ_KEY
- * (the same long random value goes in Azure as Apps__EfuChat__ErpKey).
+ * Secret: firebase functions:secrets:set ERP_READ_KEY (same value as Apps__EfuChat__ErpKey in the back office settings).
  *
  * Both functions only read. They never change anything in EfuChat.
  */

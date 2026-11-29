@@ -66,7 +66,7 @@ The back office reads each app once an hour. It only reads: if it is down, booki
 Each app gets one small, key-protected endpoint (files in `integrations/`):
 
 **EfuLogistix (Supabase)**
-1. Add `integrations/efulogistix/erp_summary.sql` to the EfuLogistix repo as `supabase/schema_v203_erp_summary.sql`,
+1. Already in the EfuLogistix repo as `supabase/schema_v206_erp_summary.sql` (branch erp-read-endpoints),
    test it with `test_erp_summary.sql` on a scratch database, then run it in the Supabase SQL editor.
 2. Pick a long random key and store its hash (the `insert into public.erp_access ...` line at the top of the file).
 3. In Azure App Service → Environment variables:
@@ -75,7 +75,7 @@ Each app gets one small, key-protected endpoint (files in `integrations/`):
    `Apps__EfuLogistix__ApiKey` = the project's public anon key, `Apps__EfuLogistix__ErpKey` = the key from step 2.
 
 **EfuChat (Firebase)**
-1. Copy `integrations/efuchat/erp.ts` to EfuChat `functions/src/erp.ts` and add
+1. Already in EfuChat as `functions/src/erp.ts` (branch erp-read-endpoints), exported with
    `export { erpSummary, erpPeople } from './erp.js';` to `functions/src/index.ts`.
 2. `firebase functions:secrets:set ERP_READ_KEY` (a different long random key), then deploy the functions.
 3. In Azure: `Apps__EfuChat__SummaryUrl` and `Apps__EfuChat__PeopleUrl` = the two function URLs,

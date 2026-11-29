@@ -1,5 +1,5 @@
--- Read-only numbers for the EfuLogistix and Technologies back office (ERP).
--- Add to the EfuLogistix repo as supabase/schema_v203_erp_summary.sql and run it in the Supabase SQL editor.
+-- v206: read-only numbers for the EfuLogistix and Technologies back office (ERP, separate Azure app).
+-- The back office calls these through the REST API every hour with the anon key plus its own secret key.
 --
 -- Safety:
 --  * Both functions only read and return totals or a short per-person summary.
@@ -45,9 +45,10 @@ begin
       'commission',      (select coalesce(-sum(amount), 0) from owner_balance_entries
                             where kind = 'fee' and status = 'confirmed' and created_at >= d0 and created_at < d1),
       'drivers_on_duty', (select count(*) from shifts where status = 'on_duty' and ended_at is null),
-      'failed_trips',    (select count(*) from trips
-                            where status not in ('completed', 'cancelled', 'in_progress')
-                              and coalesce(ended_at, started_at) >= d0 and coalesce(ended_at, started_at) < d1),
+      'failed_trips',    (select count(*) from incidents where status = 'open'),
+      'papers_to_check', (select (select count(*) from documents where status = 'pending')
+                               + (select count(*) from trucks where status = 'pending')),
+      'low_balance_owners', (select count(*) from profiles where role = 'owner' and public._owner_balance(id) < 0),
       'app_errors',      (select count(*) from app_errors where created_at >= d0 and created_at < d1),
       'new_users',       (select count(*) from profiles where created_at >= d0 and created_at < d1),
       'messages_opted_in', (select count(*) from marketing_consents where status = 'in')

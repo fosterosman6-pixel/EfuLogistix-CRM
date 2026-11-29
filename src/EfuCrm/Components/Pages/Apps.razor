@@ -10,7 +10,7 @@
 <div class="d-flex flex-wrap gap-4 mb-4">
     <StatCard Icon="@Icons.Material.Filled.Groups" Value="@_peopleAll.ToString("#,0")" Label="People across apps" Hint="@($"{_peopleBoth:#,0} use both")" />
     <StatCard Icon="@Icons.Material.Filled.Payments" Value="@Stages.Mwk(_incomeToday)" Label="Income today" Hint="commission + Market fees" ValueColour="#4D7300" />
-    <StatCard Icon="@Icons.Material.Filled.PendingActions" Value="@_waiting.ToString()" Label="Waiting for staff" Hint="reports, papers, failed trips" ValueColour="@(_waiting > 0 ? "#9A5B00" : "#0F1B38")" />
+    <StatCard Icon="@Icons.Material.Filled.PendingActions" Value="@_waiting.ToString()" Label="Waiting for staff" Hint="reports, papers, incidents" ValueColour="@(_waiting > 0 ? "#9A5B00" : "#0F1B38")" />
     <StatCard Icon="@Icons.Material.Filled.BugReport" Value="@_errors.ToString()" Label="App errors" Hint="both apps, today" />
 </div>
 
@@ -128,7 +128,7 @@
                 p.Series.Add(new ChartSeries { Name = "Trips", Data = Week(app, AppStatKeys.TripsCompleted) });
                 p.Series.Add(new ChartSeries { Name = "Seat bookings", Data = Week(app, AppStatKeys.SeatBookings) });
                 AddAlert(p, V(app, AppStatKeys.LowBalanceOwners), "owners have low wallet balances", "Finance helper sends top-up reminders", "#9A5B00");
-                AddAlert(p, V(app, AppStatKeys.FailedTrips), "failed trips today", "Reports waiting in the EfuLogistix admin", "#B42318");
+                AddAlert(p, V(app, AppStatKeys.FailedTrips), "open trip incident reports", "Waiting in the EfuLogistix admin", "#B42318");
                 AddAlert(p, V(app, AppStatKeys.PapersToCheck), "vehicle or driver papers to check", "Waiting for the admin", "#1E3A78");
             }
             else
