@@ -3,7 +3,7 @@
 # Run it in Azure Cloud Shell (https://shell.azure.com, choose Bash):
 #   curl -fsSL https://raw.githubusercontent.com/fosterosman6-pixel/EfuLogistix-CRM/crm-first-version/scripts/azure-setup.sh -o azure-setup.sh && bash azure-setup.sh
 #
-# It creates: a resource group, an Azure SQL server + database, a Linux App Service (.NET 8),
+# It creates: a resource group, an Azure SQL server + database, a Linux App Service (.NET 10),
 # and sets the app up per the 10-step pre-deploy check (DEPLOY_CHECKLIST.md):
 #   01/02 the database connection and the first-admin password go into App Service settings, never into code;
 #         the database password is generated here and never shown
@@ -69,7 +69,7 @@ CONN="Server=tcp:$SQL.database.windows.net,1433;Initial Catalog=$DB;User ID=$SQL
 say "App Service plan and app $APP"
 az appservice plan create -g "$RG" -n "$PLAN" -l "$LOCATION" --is-linux --sku B1 -o none
 if ! az webapp show -g "$RG" -n "$APP" -o none 2>/dev/null; then
-  az webapp create -g "$RG" -p "$PLAN" -n "$APP" --runtime "DOTNETCORE:8.0" -o none \
+  az webapp create -g "$RG" -p "$PLAN" -n "$APP" --runtime "DOTNETCORE:10.0" -o none \
     || { echo "The name $APP is taken worldwide. Run again with APP=<another-name>, and change APP_NAME in the workflow to match."; exit 1; }
 fi
 

@@ -4,7 +4,7 @@ The back office for growing the business: vehicle owner and driver recruitment, 
 marketing (SMS campaigns, rank visits) and funders, with roles and feature-by-feature access set by the admin.
 Finance, Projects, Office staff and Assets come next (their access switches already exist).
 
-**Stack:** C# · .NET 8 · Blazor (interactive server) · MudBlazor · Entity Framework Core · Azure SQL ·
+**Stack:** C# · .NET 10 · Blazor (interactive server) · MudBlazor · Entity Framework Core · Azure SQL ·
 Azure App Service · Cloudflare in front (domain, SSL, protection). Installable on phones and Windows (PWA).
 
 ## Screens
@@ -46,7 +46,7 @@ It does steps 1 and 2 below (and turns on logs); you type the admin password, th
 The steps by hand:
 
 1. **Azure SQL:** create a SQL server + database (Basic or S0 is enough to start). Allow Azure services in its firewall.
-2. **App Service:** Linux, .NET 8, name `efulogistix-crm` (or change `APP_NAME` in the workflow).
+2. **App Service:** Linux, .NET 10, name `efulogistix-crm` (or change `APP_NAME` in the workflow).
    - Configuration → General settings: **Web sockets On**, **ARR affinity On**, Always on On.
    - Configuration → Connection strings: `DefaultConnection` (type SQLAzure) = the database connection string.
    - Configuration → Application settings: `Seed__AdminEmail`, `Seed__AdminPassword`, `Seed__AdminName`.
