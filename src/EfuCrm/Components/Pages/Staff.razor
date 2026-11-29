@@ -1,0 +1,321 @@
+@page "/staff"
+@attribute [Feature(Features.StaffOwnLeave)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Office staff" Subtitle="@(_manager ? "Your office team, leave and payroll" : "Your record and leave")">
+    <Actions>
+        @if (_manager)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="StartNew">Add staff</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (_manager)
+{
+    <div class="d-flex flex-wrap gap-3 mb-4">
+        <StatCard Icon="@Icons.Material.Filled.Person" Value="@_staff.Count.ToString()" Label="Office staff" Hint="both branches" />
+        <StatCard Icon="@Icons.Material.Filled.Home" Value="@_staff.Count(s => s.Today is TodayStatus.AtWork or TodayStatus.Field).ToString()" Label="At work today"
+                  Hint="@($"{_staff.Count(s => s.Today == TodayStatus.Remote)} remote, {_staff.Count(s => s.Today == TodayStatus.Off)} off")" />
+        <StatCard Icon="@Icons.Material.Filled.WorkOff" Value="@_leave.Count(l => l.Status == LeaveStatus.Waiting).ToString()" Label="Leave to approve" Hint="waiting for you" ValueColour="#9A5B00" />
+        <StatCard Icon="@Icons.Material.Filled.Payments" Value="@ErpText.Short(_staff.Sum(s => s.MonthlyGross ?? 0))" Label="Payroll" Hint="gross salaries a month" />
+    </div>
+}
+
+@if (_editing is not null)
+{
+    <div class="efu-card mb-4" style="max-width:900px">
+        <h2 class="efu-h2 mb-3">@(_editing.Id == 0 ? "New staff member" : _editing.Name)</h2>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.Name" Label="Name" Variant="Variant.Outlined" Required="true" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.JobTitle" Label="Role" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="Branch" @bind-Value="_editing.Branch" Label="Branch" Variant="Variant.Outlined">
+                    @foreach (var b in Enum.GetValues<Branch>()) { <MudSelectItem T="Branch" Value="b">@b</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="Contract" @bind-Value="_editing.Contract" Label="Contract" Variant="Variant.Outlined">
+                    @foreach (var c in Enum.GetValues<Contract>()) { <MudSelectItem T="Contract" Value="c">@c.Label()</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4"><MudNumericField @bind-Value="_editing.LeaveDaysPerYear" Label="Leave days a year" Variant="Variant.Outlined" Min="0" Max="60" /></MudItem>
+            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editing.Phone" Label="Phone" Variant="Variant.Outlined" /></MudItem>
+            @if (_payroll)
+            {
+                <MudItem xs="12" sm="4"><MudNumericField @bind-Value="_editing.MonthlyGross" Label="Gross pay a month (MWK)" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" /></MudItem>
+            }
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" @bind-Value="_editing.UserId" Label="Sign-in account" Variant="Variant.Outlined" Clearable="true">
+                    @foreach (var u in _accounts) { <MudSelectItem T="string" Value="u.Id">@u.Name</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+        <div class="d-flex gap-2 mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveStaffAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_editing.Name))">Save</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="() => _editing = null" Disabled="_saving">Cancel</MudButton>
+        </div>
+    </div>
+}
+
+<MudTable T="StaffMember" Items="_staff" Hover="true" Elevation="0" Class="efu-card pa-0 mb-4" Breakpoint="Breakpoint.Sm">
+    <HeaderContent>
+        <MudTh>Name</MudTh><MudTh>Role</MudTh><MudTh>Branch</MudTh><MudTh>Contract</MudTh><MudTh>Leave left</MudTh><MudTh>Today</MudTh><MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Name"><b>@context.Name</b></MudTd>
+        <MudTd DataLabel="Role">@context.JobTitle</MudTd>
+        <MudTd DataLabel="Branch"><Pill Kind="@(context.Branch == Branch.Technology ? "navy" : context.Branch == Branch.Logistics ? "blue" : "plain")">@context.Branch</Pill></MudTd>
+        <MudTd DataLabel="Contract">@context.Contract.Label()</MudTd>
+        <MudTd DataLabel="Leave left">@LeaveLeft(context) days</MudTd>
+        <MudTd DataLabel="Today">
+            @if (_manager)
+            {
+                <MudSelect T="TodayStatus" Value="context.Today" ValueChanged="v => SetTodayAsync(context, v)" Margin="Margin.Dense" Variant="Variant.Text" Disabled="_saving">
+                    @foreach (var t in Enum.GetValues<TodayStatus>()) { <MudSelectItem T="TodayStatus" Value="t">@t.Label()</MudSelectItem> }
+                </MudSelect>
+            }
+            else
+            {
+                <Pill Kind="@(context.Today == TodayStatus.AtWork ? "lime" : "plain")">@context.Today.Label()</Pill>
+            }
+        </MudTd>
+        <MudTd>
+            @if (_manager)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Edit {context.Name}")" OnClick="() => Edit(context)" />
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <div class="efu-muted pa-4">@(_manager ? "No staff yet. Add your team with Add staff." : "Your staff record is not set up yet. Ask the office manager to link it to your sign-in.")</div>
+    </NoRecordsContent>
+</MudTable>
+
+<div class="d-flex flex-wrap gap-4 align-start">
+    <div class="efu-card" style="flex:1 1 380px">
+        <div class="d-flex justify-space-between align-center mb-2">
+            <h2 class="efu-h2">Leave requests</h2>
+            @{ var waiting = _leave.Count(l => l.Status == LeaveStatus.Waiting); }
+            @if (waiting > 0) { <Pill Kind="warn">@waiting waiting</Pill> }
+        </div>
+        @foreach (var l in _leave)
+        {
+            var req = l;
+            <div class="d-flex justify-space-between align-center gap-2 py-2" style="border-bottom:1px solid #EEF1F6">
+                <div>
+                    <b>@req.Staff?.Name · @req.Kind.ToString().ToLowerInvariant() leave</b>
+                    <div class="efu-muted">@req.From.ToString("d MMM")–@req.To.ToString("d MMM") · @req.Days days@(string.IsNullOrEmpty(req.Note) ? "" : $" · {req.Note}")</div>
+                </div>
+                @if (req.Status == LeaveStatus.Waiting && _manager)
+                {
+                    <div class="d-flex gap-1">
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="() => DecideAsync(req, true)" Disabled="_saving">Approve</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => DecideAsync(req, false)" Disabled="_saving">Decline</MudButton>
+                    </div>
+                }
+                else
+                {
+                    <Pill Kind="@(req.Status == LeaveStatus.Approved ? "lime" : req.Status == LeaveStatus.Declined ? "red" : "warn")">@req.Status</Pill>
+                }
+            </div>
+        }
+        @if (_leave.Count == 0) { <div class="efu-muted">No leave requests.</div> }
+
+        @if (_me is not null && _canAskLeave)
+        {
+            <h3 class="efu-label mt-4 mb-2">Ask for leave</h3>
+            <div class="d-flex flex-wrap gap-2 align-center">
+                <MudSelect T="LeaveKind" @bind-Value="_kind" Label="Kind" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:150px">
+                    @foreach (var k in Enum.GetValues<LeaveKind>()) { <MudSelectItem T="LeaveKind" Value="k">@k</MudSelectItem> }
+                </MudSelect>
+                <MudDateRangePicker @bind-DateRange="_range" Label="Days" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:260px" />
+                <MudTextField @bind-Value="_note" Label="Note" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AskLeaveAsync" Disabled="@(_saving || _range?.Start is null || _range?.End is null)">Send</MudButton>
+            </div>
+        }
+    </div>
+
+    @if (_payroll)
+    {
+        <div class="efu-card" style="flex:1 1 340px">
+            <h2 class="efu-h2 mb-2">@MalawiTime.Today.ToString("MMMM") payroll</h2>
+            <div class="d-flex justify-space-between py-2" style="border-bottom:1px solid #EEF1F6"><span>Gross salaries</span><b>@Stages.Mwk(_staff.Sum(s => s.MonthlyGross ?? 0))</b></div>
+            <div class="d-flex justify-space-between py-2" style="border-bottom:1px solid #EEF1F6"><span>PAYE and pension</span><b>Set with the accountant</b></div>
+            <div class="d-flex justify-space-between py-2"><b>Pay date</b><b>@PayDate().ToString("d MMM")</b></div>
+            <div class="efu-muted mt-2">Payslips come later; record salaries paid as an expense in Finance (type Staff).</div>
+        </div>
+    }
+</div>
+
+<p class="efu-muted mt-4">Drivers are not here: they are paid and managed in the fleet app.</p>
+
+@code {
+    private sealed record Account(string Id, string Name);
+
+    private List<StaffMember> _staff = [];
+    private List<LeaveRequest> _leave = [];
+    private List<Account> _accounts = [];
+    private StaffMember? _editing, _me;
+    private bool _manager, _payroll, _canAskLeave, _saving;
+    private string? _myUserId, _myName, _note;
+    private LeaveKind _kind = LeaveKind.Annual;
+    private DateRange? _range;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await Auth.GetAuthenticationStateAsync();
+        _myUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        _myName = state.User.Identity?.Name;
+        await ReadAccessAsync();
+        await LoadAsync();
+    }
+
+    /// <summary>Payroll (Add & edit) manages everyone; others see only their own record and leave.</summary>
+    private async Task ReadAccessAsync()
+    {
+        var a = await Permissions.CurrentAsync();
+        _manager = a.Can(Features.StaffPayroll, AccessLevel.Edit);
+        _payroll = a.Can(Features.StaffPayroll);
+        _canAskLeave = a.Can(Features.StaffOwnLeave, AccessLevel.Edit);
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var staff = db.StaffMembers.AsNoTracking().Where(s => s.Active);
+        var leave = db.LeaveRequests.AsNoTracking().Include(l => l.Staff).AsQueryable();
+        if (!_payroll)
+        {
+            staff = staff.Where(s => s.UserId == _myUserId);
+            leave = leave.Where(l => l.Staff!.UserId == _myUserId);
+        }
+        _staff = await staff.OrderBy(s => s.Name).ToListAsync();
+        _leave = await leave.OrderBy(l => l.Status != LeaveStatus.Waiting).ThenByDescending(l => l.From).Take(30).ToListAsync();
+        _me = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(s => s.Active && s.UserId == _myUserId);
+        if (!_payroll)
+        {
+            foreach (var s in _staff) s.MonthlyGross = null; // pay is for payroll only
+        }
+        if (_manager)
+        {
+            _accounts = await db.Users.AsNoTracking().Where(u => u.IsActive).OrderBy(u => u.FullName)
+                .Select(u => new Account(u.Id, u.FullName + " (" + u.Email + ")")).ToListAsync();
+        }
+    }
+
+    private int LeaveLeft(StaffMember s)
+    {
+        var year = MalawiTime.Today.Year;
+        var used = _leave.Where(l => l.StaffMemberId == s.Id && l.Status == LeaveStatus.Approved && l.Kind == LeaveKind.Annual && l.From.Year == year).Sum(l => l.Days);
+        return Math.Max(0, s.LeaveDaysPerYear - used);
+    }
+
+    /// <summary>Last working day of this month.</summary>
+    private static DateOnly PayDate()
+    {
+        var t = MalawiTime.TodayDate;
+        var d = new DateOnly(t.Year, t.Month, DateTime.DaysInMonth(t.Year, t.Month));
+        while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
+        return d;
+    }
+
+    private void StartNew() => _editing = new StaffMember();
+
+    private void Edit(StaffMember s) => _editing = new StaffMember
+    {
+        Id = s.Id, Name = s.Name, JobTitle = s.JobTitle, Branch = s.Branch, Contract = s.Contract, LeaveDaysPerYear = s.LeaveDaysPerYear,
+        Phone = s.Phone, MonthlyGross = s.MonthlyGross, UserId = s.UserId, Today = s.Today
+    };
+
+    private async Task SaveStaffAsync()
+    {
+        if (_saving || _editing is null) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_manager) return;
+            var form = _editing;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var row = form.Id == 0 ? db.StaffMembers.Add(new StaffMember()).Entity : await db.StaffMembers.FirstAsync(s => s.Id == form.Id);
+            row.Name = form.Name.Trim();
+            row.JobTitle = form.JobTitle.Trim();
+            row.Branch = form.Branch;
+            row.Contract = form.Contract;
+            row.LeaveDaysPerYear = form.LeaveDaysPerYear;
+            row.Phone = form.Phone?.Trim();
+            row.UserId = string.IsNullOrEmpty(form.UserId) ? null : form.UserId;
+            if (_payroll) row.MonthlyGross = form.MonthlyGross;
+            await db.SaveChangesAsync();
+            Snackbar.Add("Saved", Severity.Success);
+            if (ReferenceEquals(_editing, form)) _editing = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task SetTodayAsync(StaffMember s, TodayStatus v)
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_manager) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await db.StaffMembers.Where(x => x.Id == s.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Today, v));
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task AskLeaveAsync()
+    {
+        if (_saving || _me is null || _range?.Start is null || _range.End is null) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canAskLeave) return;
+            var from = DateOnly.FromDateTime(_range.Start.Value);
+            var to = DateOnly.FromDateTime(_range.End.Value);
+            var days = ErpText.WorkDays(from, to);
+            if (days == 0)
+            {
+                Snackbar.Add("Choose at least one working day.", Severity.Warning);
+                return;
+            }
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.LeaveRequests.Add(new LeaveRequest { StaffMemberId = _me.Id, Kind = _kind, From = from, To = to, Days = days, Note = _note?.Trim() });
+            await db.SaveChangesAsync();
+            Snackbar.Add($"Leave asked for {days} days", Severity.Success);
+            _range = null;
+            _note = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task DecideAsync(LeaveRequest req, bool approve)
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_manager) return;
+            var status = approve ? LeaveStatus.Approved : LeaveStatus.Declined;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            // Only a request still waiting can be decided, so two managers can't decide it twice.
+            var n = await db.LeaveRequests.Where(l => l.Id == req.Id && l.Status == LeaveStatus.Waiting)
+                .ExecuteUpdateAsync(u => u.SetProperty(l => l.Status, status).SetProperty(l => l.DecidedBy, _myName));
+            Snackbar.Add(n == 0 ? "Someone already decided this request." : approve ? "Leave approved" : "Leave declined", n == 0 ? Severity.Warning : Severity.Success);
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+}

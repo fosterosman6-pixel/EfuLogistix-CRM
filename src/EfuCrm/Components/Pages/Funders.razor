@@ -59,7 +59,7 @@
         </MudGrid>
         <div class="d-flex gap-2 mt-3">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_editing.Name))">Save</MudButton>
-            <MudButton Variant="Variant.Outlined" OnClick="() => _editing = null">Cancel</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="() => _editing = null" Disabled="_saving">Cancel</MudButton>
         </div>
     </div>
 }
@@ -111,7 +111,7 @@
 
     private void Edit(FunderProgram f)
     {
-        if (!_canEdit) return;
+        if (!_canEdit || _saving) return;
         _editing = new FunderProgram
         {
             Id = f.Id, Name = f.Name, Website = f.Website, Kind = f.Kind, ForBranch = f.ForBranch,
@@ -128,12 +128,14 @@
         try
         {
             if (!_canEdit || _editing is null || string.IsNullOrWhiteSpace(_editing.Name)) return;
+            if (!(await Permissions.CurrentAsync()).Can(Features.Funders, AccessLevel.Edit)) return;
+            var form = _editing; // the editor that Save was pressed on
             await using var db = await DbFactory.CreateDbContextAsync();
-            if (_editing.Id == 0) db.FunderPrograms.Add(_editing);
-            else db.FunderPrograms.Update(_editing);
+            if (form.Id == 0) db.FunderPrograms.Add(form);
+            else db.FunderPrograms.Update(form);
             await db.SaveChangesAsync();
             Snackbar.Add("Saved", Severity.Success);
-            _editing = null;
+            if (ReferenceEquals(_editing, form)) _editing = null;
             await LoadAsync();
         }
         finally { _saving = false; }

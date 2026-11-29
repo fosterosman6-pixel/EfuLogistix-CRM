@@ -39,7 +39,9 @@ public static class DbSeeder
             if (adminRole is null)
             {
                 adminRole = StandardRoles().First(r => r.IsAdmin);
-                if (await db.StaffRoles.AnyAsync(r => r.Name == adminRole.Name)) adminRole.Name += " (restored)";
+                var baseName = adminRole.Name;
+                for (var n = 1; await db.StaffRoles.AnyAsync(r => r.Name == adminRole.Name); n++)
+                    adminRole.Name = n == 1 ? $"{baseName} (restored)" : $"{baseName} (restored {n})";
                 db.StaffRoles.Add(adminRole);
                 await db.SaveChangesAsync();
                 log.LogWarning("No admin role found; created {Role}", adminRole.Name);
@@ -55,6 +57,16 @@ public static class DbSeeder
             var result = await users.CreateAsync(admin, password);
             if (result.Succeeded) log.LogInformation("Created first admin {Email}", email);
             else log.LogError("Could not create admin: {Errors}", string.Join("; ", result.Errors.Select(e => e.Description)));
+        }
+
+        // The tax card lines on the Finance page; values are filled in with the accountant.
+        if (!await db.TaxItems.AnyAsync())
+        {
+            db.TaxItems.AddRange(
+                new Erp.TaxItem { Name = "VAT this month", Order = 1 },
+                new Erp.TaxItem { Name = "PAYE (office staff)", Order = 2 },
+                new Erp.TaxItem { Name = "Next filing date", Order = 3 });
+            await db.SaveChangesAsync();
         }
 
         if (config.GetValue<bool>("Seed:SampleData") && !await db.Contacts.AnyAsync())

@@ -1,0 +1,338 @@
+@page "/projects"
+@attribute [Feature(Features.Projects)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Projects" Subtitle="Technology branch work: quote → tasks → hours → invoice">
+    <Actions>
+        @if (_canEdit)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="StartNew">New project</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="d-flex flex-wrap gap-3 mb-4">
+    <StatCard Icon="@Icons.Material.Filled.Assignment" Value="@_projects.Count(p => p.Stage is ProjectStage.InProgress or ProjectStage.Monthly).ToString()" Label="Active projects" Hint="technology branch" />
+    <StatCard Icon="@Icons.Material.Filled.Schedule" Value="@($"{_hoursThisMonth:0.#} h")" Label="Hours this month" Hint="logged by the team" />
+    <StatCard Icon="@Icons.Material.Filled.Payments" Value="@ErpText.Short(_readyToInvoice)" Label="Ready to invoice" Hint="hours not billed yet" ValueColour="#4D7300" />
+    <StatCard Icon="@Icons.Material.Filled.RequestQuote" Value="@_projects.Count(p => p.Stage == ProjectStage.QuoteSent).ToString()" Label="Quotes waiting" Hint="sent to clients" ValueColour="#9A5B00" />
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-4">
+    <MudChip T="string" Color="@(_service is null ? Color.Primary : Color.Default)" OnClick="() => _service = null">All @_projects.Count</MudChip>
+    @foreach (var s in Enum.GetValues<ProjectService>())
+    {
+        var service = s;
+        <MudChip T="string" Color="@(_service == service ? Color.Primary : Color.Default)" OnClick="() => _service = service">@service.Label() @_projects.Count(p => p.Service == service)</MudChip>
+    }
+</div>
+
+@if (_editing is not null)
+{
+    <div class="efu-card mb-4" style="max-width:900px">
+        <h2 class="efu-h2 mb-3">@(_editing.Id == 0 ? "New project" : _editing.Name)</h2>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.Name" Label="Project" Variant="Variant.Outlined" Required="true" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.ClientName" Label="Client" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="ProjectService" @bind-Value="_editing.Service" Label="Service" Variant="Variant.Outlined">
+                    @foreach (var s in Enum.GetValues<ProjectService>())
+                    {
+                        <MudSelectItem T="ProjectService" Value="s">@s.Label()</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="ProjectStage" @bind-Value="_editing.Stage" Label="Stage" Variant="Variant.Outlined">
+                    @foreach (var s in Enum.GetValues<ProjectStage>())
+                    {
+                        <MudSelectItem T="ProjectStage" Value="s">@s.Label()</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4"><MudDatePicker @bind-Date="_due" Label="Due" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudNumericField @bind-Value="_editing.Value" Label="@(_editing.Stage == ProjectStage.Monthly ? "Fee per month (MWK)" : "Value (MWK)")" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" /></MudItem>
+            <MudItem xs="12" sm="6"><MudNumericField @bind-Value="_editing.HourlyRate" Label="Price per hour (MWK)" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" /></MudItem>
+        </MudGrid>
+        <div class="d-flex gap-2 mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveProjectAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_editing.Name))">Save</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="() => _editing = null" Disabled="_saving">Cancel</MudButton>
+        </div>
+    </div>
+}
+
+<MudTable T="Project" Items="Shown" Hover="true" Elevation="0" Class="efu-card pa-0 mb-4" Breakpoint="Breakpoint.Sm"
+          OnRowClick="@(e => SelectAsync(e.Item!))" RowStyle="cursor:pointer">
+    <HeaderContent>
+        <MudTh>Project</MudTh><MudTh>Service</MudTh><MudTh>Stage</MudTh><MudTh>Progress</MudTh><MudTh>Value</MudTh><MudTh>Due</MudTh><MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Project"><b>@context.Name</b><div class="efu-muted">@context.ClientName</div></MudTd>
+        <MudTd DataLabel="Service"><Pill Kind="@(context.Service == ProjectService.Software ? "navy" : "blue")">@context.Service.Label()</Pill></MudTd>
+        <MudTd DataLabel="Stage"><Pill Kind="@StageKind(context.Stage)">@context.Stage.Label()</Pill></MudTd>
+        <MudTd DataLabel="Progress">
+            @if (context.Tasks.Count > 0)
+            {
+                var pct = Progress(context);
+                <div class="d-flex align-center gap-2"><div class="efu-bar-track" style="width:110px"><div class="efu-bar-fill" style="width:@(pct)%;background:#A6D41C"></div></div>@(pct)%</div>
+            }
+            else
+            {
+                <span>—</span>
+            }
+        </MudTd>
+        <MudTd DataLabel="Value"><b>@(Stages.Mwk(context.Value))@(context.Stage == ProjectStage.Monthly ? "/month" : "")</b><div class="efu-muted">billed @Stages.Mwk(context.Billed)</div></MudTd>
+        <MudTd DataLabel="Due">@(context.Stage == ProjectStage.Monthly ? "Every month" : context.Stage == ProjectStage.Done ? "Done" : context.Due?.ToString("d MMM") ?? "—")</MudTd>
+        <MudTd>
+            @if (_canEdit)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Edit {context.Name}")" OnClick="() => Edit(context)" />
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><div class="efu-muted pa-4">No projects yet.</div></NoRecordsContent>
+</MudTable>
+
+@if (_selected is not null)
+{
+    <div class="d-flex flex-wrap gap-4 align-start">
+        <div class="efu-card" style="flex:1 1 380px">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <h2 class="efu-h2">@_selected.Name · tasks</h2>
+                <span class="efu-muted">@Progress(_selected)%</span>
+            </div>
+            @foreach (var t in _selected.Tasks.OrderBy(t => t.Order))
+            {
+                var task = t;
+                <div style="border-bottom:1px solid #EEF1F6">
+                    <MudCheckBox T="bool" Value="task.Done" ValueChanged="v => ToggleTaskAsync(task, v)" Disabled="@(!_canEdit || _saving)" Color="Color.Primary">
+                        <span style="@(task.Done ? "text-decoration:line-through;color:#566079" : "")">@task.Title</span>
+                    </MudCheckBox>
+                </div>
+            }
+            @if (_canEdit)
+            {
+                <div class="d-flex gap-2 mt-3 align-center">
+                    <MudTextField @bind-Value="_newTask" Placeholder="New task" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddTaskAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_newTask))">Task</MudButton>
+                </div>
+            }
+        </div>
+
+        <div class="efu-card" style="flex:1 1 340px">
+            <h2 class="efu-h2 mb-2">Hours logged</h2>
+            @foreach (var h in _selected.Hours.OrderByDescending(h => h.Day).Take(12))
+            {
+                <div class="d-flex justify-space-between py-2" style="border-bottom:1px solid #EEF1F6">
+                    <span><b>@h.Person</b> · <span class="efu-muted">@h.Day.ToString("ddd d MMM")</span>@(h.InvoiceId is null ? "" : " · invoiced")</span>
+                    <b>@h.Hours.ToString("0.#") h</b>
+                </div>
+            }
+            @if (_canEdit)
+            {
+                <div class="d-flex gap-2 mt-3 align-center flex-wrap">
+                    <MudDatePicker @bind-Date="_hoursDay" Label="Day" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:160px" />
+                    <MudNumericField @bind-Value="_hours" Label="Hours" Variant="Variant.Outlined" Margin="Margin.Dense" Min="0.5m" Max="24m" Step="0.5m" Style="max-width:110px" />
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="LogHoursAsync" Disabled="@(_saving || _hours <= 0)">Log hours</MudButton>
+                </div>
+            }
+            @{ var open = _selected.Hours.Where(h => h.InvoiceId is null).Sum(h => h.Hours); }
+            <div class="d-flex justify-space-between mt-3"><b>Not invoiced yet</b><b>@open.ToString("0.#") h · @Stages.Mwk(open * _selected.HourlyRate)</b></div>
+            @if (_canInvoice && open > 0)
+            {
+                <MudButton Class="mt-2" Variant="Variant.Filled" Color="Color.Primary" OnClick="SendToInvoiceAsync"
+                           Disabled="@(_saving || _selected.HourlyRate <= 0)">Send to invoice</MudButton>
+                @if (_selected.HourlyRate <= 0)
+                {
+                    <div class="efu-muted mt-1">Set a price per hour on the project first.</div>
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private List<Project> _projects = [];
+    private ProjectService? _service;
+    private Project? _editing, _selected;
+    private DateTime? _due, _hoursDay = MalawiTime.Today;
+    private decimal _hours = 1, _hoursThisMonth, _readyToInvoice;
+    private string? _newTask;
+    private bool _canEdit, _canInvoice, _saving;
+    private int _selectVersion;
+
+    private IEnumerable<Project> Shown => _service is null ? _projects : _projects.Where(p => p.Service == _service);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ReadAccessAsync();
+        await LoadAsync();
+    }
+
+    private async Task ReadAccessAsync()
+    {
+        var a = await Permissions.CurrentAsync();
+        _canEdit = a.Can(Features.Projects, AccessLevel.Edit);
+        _canInvoice = _canEdit && a.Can(Features.FinanceInvoices, AccessLevel.Edit);
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _projects = await db.Projects.AsNoTracking().Include(p => p.Tasks).Include(p => p.Hours).AsSplitQuery()
+            .OrderBy(p => p.Stage == ProjectStage.Done).ThenByDescending(p => p.StageChangedAt).ToListAsync();
+        var monthStart = new DateOnly(MalawiTime.Today.Year, MalawiTime.Today.Month, 1);
+        _hoursThisMonth = _projects.SelectMany(p => p.Hours).Where(h => h.Day >= monthStart).Sum(h => h.Hours);
+        _readyToInvoice = _projects.Sum(p => p.Hours.Where(h => h.InvoiceId is null).Sum(h => h.Hours) * p.HourlyRate);
+        if (_selected is not null) _selected = _projects.FirstOrDefault(p => p.Id == _selected.Id);
+    }
+
+    private static int Progress(Project p) => p.Tasks.Count == 0 ? 0 : (int)Math.Round(100.0 * p.Tasks.Count(t => t.Done) / p.Tasks.Count);
+
+    private static string StageKind(ProjectStage s) => s switch
+    {
+        ProjectStage.InvoiceSent or ProjectStage.Done => "lime",
+        ProjectStage.QuoteSent => "warn",
+        ProjectStage.InProgress => "blue",
+        _ => "plain"
+    };
+
+    private Task SelectAsync(Project p)
+    {
+        ++_selectVersion;
+        _selected = p;
+        _newTask = null;
+        return Task.CompletedTask;
+    }
+
+    private void StartNew() { _editing = new Project(); _due = null; }
+
+    private void Edit(Project p)
+    {
+        _editing = new Project
+        {
+            Id = p.Id, Name = p.Name, ClientName = p.ClientName, Service = p.Service, Stage = p.Stage, Value = p.Value, HourlyRate = p.HourlyRate
+        };
+        _due = p.Due?.ToDateTime(TimeOnly.MinValue);
+    }
+
+    private async Task<string> MyNameAsync() => (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "";
+
+    private async Task SaveProjectAsync()
+    {
+        if (_saving || _editing is null) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canEdit) return;
+            var form = _editing; // the editor shown when Save was pressed
+            var due = _due is { } d ? DateOnly.FromDateTime(d) : (DateOnly?)null;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            Project row;
+            if (form.Id == 0)
+            {
+                row = new Project();
+                db.Projects.Add(row);
+            }
+            else
+            {
+                row = await db.Projects.FirstAsync(p => p.Id == form.Id);
+                if (row.Stage != form.Stage) row.StageChangedAt = DateTime.UtcNow;
+            }
+            row.Name = form.Name.Trim();
+            row.ClientName = form.ClientName.Trim();
+            row.Service = form.Service;
+            row.Stage = form.Stage;
+            row.Value = form.Value;
+            row.HourlyRate = form.HourlyRate;
+            row.Due = due;
+            await db.SaveChangesAsync();
+            Snackbar.Add("Project saved", Severity.Success);
+            if (ReferenceEquals(_editing, form)) _editing = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task AddTaskAsync()
+    {
+        if (_saving || _selected is null || string.IsNullOrWhiteSpace(_newTask)) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canEdit) return;
+            var projectId = _selected.Id;
+            var title = _newTask.Trim();
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var order = await db.ProjectTasks.Where(t => t.ProjectId == projectId).Select(t => (int?)t.Order).MaxAsync() ?? 0;
+            db.ProjectTasks.Add(new ProjectTask { ProjectId = projectId, Title = title, Order = order + 1 });
+            await db.SaveChangesAsync();
+            if (_newTask?.Trim() == title) _newTask = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task ToggleTaskAsync(ProjectTask task, bool done)
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canEdit) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await db.ProjectTasks.Where(t => t.Id == task.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.Done, done));
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task LogHoursAsync()
+    {
+        if (_saving || _selected is null || _hours <= 0) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canEdit) return;
+            var state = await Auth.GetAuthenticationStateAsync();
+            var entry = new TimeEntry
+            {
+                ProjectId = _selected.Id, Hours = Math.Min(_hours, 24), Day = _hoursDay is { } d ? DateOnly.FromDateTime(d) : MalawiTime.TodayDate,
+                UserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,
+                Person = state.User.FindFirst("FullName")?.Value ?? state.User.Identity?.Name ?? ""
+            };
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (entry.UserId is not null)
+                entry.Person = await db.Users.Where(u => u.Id == entry.UserId).Select(u => u.FullName).FirstOrDefaultAsync() ?? entry.Person;
+            db.TimeEntries.Add(entry);
+            await db.SaveChangesAsync();
+            Snackbar.Add($"{entry.Hours:0.#} h logged", Severity.Success);
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task SendToInvoiceAsync()
+    {
+        if (_saving || _selected is null) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canInvoice) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var invoice = await ErpService.InvoiceHoursAsync(db, _selected.Id);
+            Snackbar.Add(invoice is null ? "Nothing to invoice." : $"{invoice.Number} made as a draft in Finance ({Stages.Mwk(invoice.Amount)})",
+                invoice is null ? Severity.Info : Severity.Success);
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+}

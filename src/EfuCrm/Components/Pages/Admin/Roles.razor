@@ -109,7 +109,13 @@
                                     <MudSwitch T="bool" Value="person.IsActive" ValueChanged="@(v => SetActiveAsync(person, v))" Color="Color.Secondary"
                                                Disabled="@(person.Id == _me)" Label="@(person.IsActive ? "Active" : "Off")" />
                                 </td>
-                                <td><MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => EditOverrides(person)">Edit access</MudButton></td>
+                                <td>
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => EditOverrides(person)">Edit access</MudButton>
+                                    @if (person.Id != _me)
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => ResetPasswordAsync(person)" Disabled="_busy">Reset password</MudButton>
+                                    }
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -136,7 +142,7 @@
                 @if (_newPassword is not null)
                 {
                     <MudAlert Severity="Severity.Success" ShowCloseIcon="true" CloseIconClicked="() => _newPassword = null">
-                        Account created. Give them this first password privately; they can change it under My account:
+                        @_newPasswordText Give it to them privately; they can change it under My account:
                         <div style="font:700 18px monospace;margin-top:6px">@_newPassword</div>
                         It is shown only once.
                     </MudAlert>
@@ -182,7 +188,7 @@
     private string _me = "", _myName = "";
 
     private bool _inviting;
-    private string? _inviteName, _inviteEmail, _newPassword;
+    private string? _inviteName, _inviteEmail, _newPassword, _newPasswordText;
     private int? _inviteRole;
 
     private ApplicationUser? _overrideFor;
@@ -324,6 +330,8 @@
         await using var db = await DbFactory.CreateDbContextAsync();
         var u = await db.Users.FirstAsync(x => x.Id == person.Id);
         u.StaffRoleId = roleId;
+        // A new stamp makes any older copy of this account (e.g. a switch-off in progress) fail instead of undoing the role.
+        u.ConcurrencyStamp = Guid.NewGuid().ToString();
         var roleName = _roles.FirstOrDefault(r => r.Id == roleId)?.Name ?? "no role";
         await LogAsync(db, $"gave {person.FullName} the role {roleName}");
         await db.SaveChangesAsync();
@@ -387,10 +395,41 @@
         await LogAsync(db, $"added {user.FullName} as {_roles.FirstOrDefault(r => r.Id == _inviteRole)?.Name}");
         await db.SaveChangesAsync();
         _newPassword = password;
+        _newPasswordText = "Account created.";
         _inviting = false;
         _inviteName = _inviteEmail = null;
         _inviteRole = null;
         await LoadAsync();
+    }
+
+    /// <summary>Gives a staff member a new password (shown once to the admin) and signs them out everywhere.</summary>
+    private async Task ResetPasswordAsync(ApplicationUser person)
+    {
+        if (_busy || person.Id == _me) return;
+        _busy = true;
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var u = await users.FindByIdAsync(person.Id);
+            if (u is null) return;
+            var password = NewPassword();
+            var token = await users.GeneratePasswordResetTokenAsync(u);
+            var result = await users.ResetPasswordAsync(u, token, password);
+            if (!result.Succeeded)
+            {
+                Snackbar.Add(string.Join(" ", result.Errors.Select(e => e.Description)), Severity.Error);
+                return;
+            }
+            if (u.IsActive) await users.SetLockoutEndDateAsync(u, null); // a forgotten password often ends in a lockout
+            await users.ResetAccessFailedCountAsync(u);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await LogAsync(db, $"reset the password of {person.FullName}");
+            await db.SaveChangesAsync();
+            _newPassword = password;
+            _newPasswordText = $"New password for {person.FullName}.";
+        }
+        finally { _busy = false; }
     }
 
     private static string NewPassword()

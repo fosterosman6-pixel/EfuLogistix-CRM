@@ -51,7 +51,11 @@ begin
       'low_balance_owners', (select count(*) from profiles where role = 'owner' and public._owner_balance(id) < 0),
       'app_errors',      (select count(*) from app_errors where created_at >= d0 and created_at < d1),
       'new_users',       (select count(*) from profiles where created_at >= d0 and created_at < d1),
-      'messages_opted_in', (select count(*) from marketing_consents where status = 'in')
+      'messages_opted_in', (select count(*) from (
+                             select distinct on (coalesce(mc.profile_id::text, mc.phone)) mc.status
+                               from marketing_consents mc
+                              order by coalesce(mc.profile_id::text, mc.phone), mc.updated_at desc) latest
+                            where latest.status = 'in')
     )
   );
 end $$;

@@ -6,9 +6,19 @@
 <PageHeader Title="@($"Good {PartOfDay()}, {_firstName}")" Subtitle="Growing the business: owners, drivers, clients and funders in one place." />
 
 <div class="d-flex flex-wrap gap-4 mb-4">
-    <StatCard Icon="@Icons.Material.Filled.LocalShipping" Value="@_ownersOpen.ToString()" Label="Owner recruitment" Hint="@($"in pipeline · {_ownersSignedMonth} signed this month")" />
-    <StatCard Icon="@Icons.Material.Filled.BusinessCenter" Value="@_clientsOpen.ToString()" Label="Business clients" Hint="@($"open deals · {Stages.Mwk(_clientsValue)}/month")" />
-    <StatCard Icon="@Icons.Material.Filled.Alarm" Value="@_followUps.Count.ToString()" Label="Follow-ups today" Hint="@($"{_overdue} overdue")" ValueColour="@(_overdue > 0 ? "#9A5B00" : "#0F1B38")" />
+    @* Each part shows only when the person can open that part of the CRM. *@
+    @if (_seesOwners)
+    {
+        <StatCard Icon="@Icons.Material.Filled.LocalShipping" Value="@_ownersOpen.ToString()" Label="Owner recruitment" Hint="@($"in pipeline · {_ownersSignedMonth} signed this month")" />
+    }
+    @if (_seesClients)
+    {
+        <StatCard Icon="@Icons.Material.Filled.BusinessCenter" Value="@_clientsOpen.ToString()" Label="Business clients" Hint="@($"open deals · {Stages.Mwk(_clientsValue)}/month")" />
+    }
+    @if (_seesContacts)
+    {
+        <StatCard Icon="@Icons.Material.Filled.Alarm" Value="@_followUps.Count.ToString()" Label="Follow-ups today" Hint="@($"{_overdue} overdue")" ValueColour="@(_overdue > 0 ? "#9A5B00" : "#0F1B38")" />
+    }
     @if (_seesFunders)
     {
         <StatCard Icon="@Icons.Material.Filled.Savings" Value="@_deadlines.Count.ToString()" Label="Funder deadlines" Hint="in the next 30 days" />
@@ -16,6 +26,8 @@
 </div>
 
 <div class="d-flex flex-wrap gap-4 mb-4 align-start">
+    @if (_pipelines.Count > 0)
+    {
     <div class="efu-card d-flex flex-column gap-5" style="flex:2 1 460px">
         <h2 class="efu-h2">Pipeline totals</h2>
         @foreach (var p in _pipelines)
@@ -40,6 +52,7 @@
             </div>
         }
     </div>
+    }
 
     @if (_seesFunders)
     {
@@ -58,6 +71,8 @@
     }
 </div>
 
+@if (_seesContacts)
+{
 <div class="efu-card">
     <div class="d-flex justify-space-between align-center mb-2">
         <h2 class="efu-h2">Follow-ups due today</h2>
@@ -70,12 +85,13 @@
                 <a href="contacts/@r.ContactId" style="font-weight:700;color:#0F1B38;text-decoration:none">@r.Contact?.Name</a>
                 <div class="efu-muted">@r.Title</div>
             </div>
-            <b style="font-size:14px;color:@(r.DueAt < DateTime.UtcNow.Date ? "#B42318" : "#0F1B38")">@(r.DueAt < DateTime.UtcNow.Date ? "Overdue" : r.DueAt.ToMalawi().ToString("HH:mm"))</b>
+            <b style="font-size:14px;color:@(r.DueAt < _todayStartUtc ? "#B42318" : "#0F1B38")">@(r.DueAt < _todayStartUtc ? "Overdue" : r.DueAt.ToMalawi().ToString("HH:mm"))</b>
             <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => DoneAsync(r)" Disabled="@(!_canEditContacts)">Done</MudButton>
         </div>
     }
     @if (_followUps.Count == 0) { <div class="efu-muted">Nothing due today.</div> }
 </div>
+}
 
 @code {
     private sealed record PipelineRow(string Title, IReadOnlyList<string> Stages, int[] Counts);
@@ -83,7 +99,8 @@
     private string _firstName = "";
     private int _ownersOpen, _ownersSignedMonth, _clientsOpen, _overdue;
     private decimal _clientsValue;
-    private bool _seesFunders;
+    private bool _seesFunders, _seesOwners, _seesDrivers, _seesClients, _seesContacts;
+    private DateTime _todayStartUtc;
     private List<PipelineRow> _pipelines = [];
     private List<Reminder> _followUps = [];
     private List<FunderProgram> _deadlines = [];
@@ -95,6 +112,10 @@
         var access = await Permissions.CurrentAsync();
         _firstName = access.DisplayName.Split(' ')[0];
         _seesFunders = access.Can(Features.Funders);
+        _seesOwners = access.Can(Features.Owners);
+        _seesDrivers = access.Can(Features.Drivers);
+        _seesClients = access.Can(Features.Clients);
+        _seesContacts = access.Can(Features.Contacts);
         _canEditContacts = access.Can(Features.Contacts, AccessLevel.Edit);
         await LoadAsync();
     }
@@ -106,29 +127,36 @@
             .Select(c => new { c.Pipeline, c.Stage, c.WonAt, c.MonthlyValueMwk })
             .ToListAsync();
 
-        _pipelines = Enum.GetValues<Pipeline>().Select(p => new PipelineRow(
+        bool Sees(Pipeline p) => p switch { Pipeline.OwnerRecruitment => _seesOwners, Pipeline.DriverRecruitment => _seesDrivers, _ => _seesClients };
+        _pipelines = Enum.GetValues<Pipeline>().Where(Sees).Select(p => new PipelineRow(
             p switch { Pipeline.OwnerRecruitment => "Vehicle owners", Pipeline.DriverRecruitment => "Drivers", _ => "Business clients" },
             Stages.For(p),
             Enumerable.Range(0, Stages.For(p).Count).Select(i => cards.Count(c => c.Pipeline == p && c.Stage == i)).ToArray())).ToList();
 
-        var monthStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        // Malawi days and months, turned into UTC for the database.
+        var today = MalawiTime.Today;
+        _todayStartUtc = MalawiTime.ToUtc(today);
+        var endOfTodayUtc = MalawiTime.ToUtc(today.AddDays(1));
+        var monthStart = MalawiTime.ToUtc(new DateTime(today.Year, today.Month, 1));
         _ownersOpen = cards.Count(c => c.Pipeline == Pipeline.OwnerRecruitment && c.Stage < Stages.Last(Pipeline.OwnerRecruitment));
         _ownersSignedMonth = cards.Count(c => c.Pipeline == Pipeline.OwnerRecruitment && c.WonAt >= monthStart);
         var openClients = cards.Where(c => c.Pipeline == Pipeline.BusinessClient && c.Stage < Stages.Last(Pipeline.BusinessClient)).ToList();
         _clientsOpen = openClients.Count;
         _clientsValue = openClients.Sum(c => c.MonthlyValueMwk ?? 0);
 
-        var endOfToday = DateTime.UtcNow.Date.AddDays(1);
-        _followUps = await db.Reminders.AsNoTracking().Include(r => r.Contact)
-            .Where(r => !r.Done && r.DueAt < endOfToday)
-            .OrderBy(r => r.DueAt).Take(20).ToListAsync();
-        _overdue = _followUps.Count(r => r.DueAt < DateTime.UtcNow.Date);
+        if (_seesContacts)
+        {
+            _followUps = await db.Reminders.AsNoTracking().Include(r => r.Contact)
+                .Where(r => !r.Done && r.DueAt < endOfTodayUtc)
+                .OrderBy(r => r.DueAt).Take(20).ToListAsync();
+            _overdue = _followUps.Count(r => r.DueAt < _todayStartUtc);
+        }
 
         if (_seesFunders)
         {
-            var soon = DateTime.UtcNow.AddDays(30);
+            var soon = today.AddDays(30);
             _deadlines = await db.FunderPrograms.AsNoTracking()
-                .Where(f => f.Deadline != null && f.Deadline <= soon && f.Deadline >= DateTime.UtcNow.Date)
+                .Where(f => f.Deadline != null && f.Deadline <= soon && f.Deadline >= today)
                 .OrderBy(f => f.Deadline).ToListAsync();
         }
     }

@@ -170,17 +170,24 @@
     private async Task OnVehicleChanged(string v) { _vehicle = v; await LoadAsync(); }
     private async Task OnPeriodChanged(int m) { _months = m; await LoadAsync(); }
 
+    private int _loadVersion;
+
     private async Task LoadAsync()
     {
+        // Filters are read once; a newer load (another filter) wins over an older one that finishes late.
+        var version = ++_loadVersion;
+        var vehicle = _vehicle;
+        var monthsBack = _months;
         await using var db = await DbFactory.CreateDbContextAsync();
         var q = db.PipelineCards.AsNoTracking().Include(c => c.Contact).Where(c => c.Pipeline == Pipeline);
-        if (_vehicle != All) q = q.Where(c => c.VehicleType == _vehicle);
+        if (vehicle != All) q = q.Where(c => c.VehicleType == vehicle);
         var cards = await q.ToListAsync();
+        if (version != _loadVersion) return;
 
         var now = DateTime.UtcNow;
-        var from = _months == 12 ? new DateTime(now.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc)
-                 : _months == 1 ? new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc)
-                 : now.AddMonths(-_months);
+        var from = monthsBack == 12 ? new DateTime(now.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                 : monthsBack == 1 ? new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc)
+                 : now.AddMonths(-monthsBack);
         var inPeriod = cards.Where(c => c.CreatedAt >= from).ToList();
 
         // "Reached" counts everyone who got at least this far in the period.
@@ -200,10 +207,11 @@
         if (Pipeline == Pipeline.OwnerRecruitment)
         {
             var needs = await db.RouteNeeds.AsNoTracking().OrderBy(n => n.Route).ThenBy(n => n.VehicleType).ToListAsync();
-            var allOwners = _vehicle == All ? cards : await db.PipelineCards.AsNoTracking().Where(c => c.Pipeline == Pipeline).ToListAsync();
+            var allOwners = vehicle == All ? cards : await db.PipelineCards.AsNoTracking().Where(c => c.Pipeline == Pipeline).ToListAsync();
+            if (version != _loadVersion) return;
             var last = Stages.Last(Pipeline);
             _needs = needs
-                .Where(n => _vehicle == All || n.VehicleType == _vehicle)
+                .Where(n => vehicle == All || n.VehicleType == vehicle)
                 .Select(n => new NeedRow(n.Route, n.VehicleType, n.Target,
                     allOwners.Where(c => c.Stage == last && c.Route == n.Route && c.VehicleType == n.VehicleType).Sum(c => c.VehicleCount)))
                 .ToList();
@@ -219,11 +227,15 @@
         try
         {
             if (!_canEdit || string.IsNullOrWhiteSpace(_needRoute) || _needVehicle is null) return;
-            await using var db = await DbFactory.CreateDbContextAsync();
+            if (!(await Permissions.CurrentAsync()).Can(Features.Owners, AccessLevel.Edit)) return;
+            // One save uses the values as they were when Save was pressed.
             var route = _needRoute.Trim();
-            var row = await db.RouteNeeds.FirstOrDefaultAsync(n => n.Route == route && n.VehicleType == _needVehicle);
-            if (row is null) db.RouteNeeds.Add(new RouteNeed { Route = route, VehicleType = _needVehicle, Target = _needTarget });
-            else row.Target = _needTarget;
+            var vehicleType = _needVehicle;
+            var target = _needTarget;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var row = await db.RouteNeeds.FirstOrDefaultAsync(n => n.Route == route && n.VehicleType == vehicleType);
+            if (row is null) db.RouteNeeds.Add(new RouteNeed { Route = route, VehicleType = vehicleType, Target = target });
+            else row.Target = target;
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException)
             {
@@ -232,7 +244,7 @@
                 return;
             }
             Snackbar.Add("Target saved", Severity.Success);
-            _needRoute = null;
+            if (_needRoute?.Trim() == route) _needRoute = null;
             await LoadAsync();
         }
         finally { _savingNeed = false; }

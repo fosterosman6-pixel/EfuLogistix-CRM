@@ -18,6 +18,11 @@ Azure App Service · Cloudflare in front (domain, SSL, protection). Installable 
 | Business clients | `/clients` | `crm.clients` |
 | Marketing | `/marketing` | `crm.marketing` (+ Approve) |
 | Funders & programs | `/funders` | `crm.funders` |
+| Finance (income, expenses, invoices, tax) | `/finance` | `finance.money`, `finance.invoices` (+ Approve), `finance.tax` |
+| Projects (tech branch: quote, tasks, hours, invoice) | `/projects` | `projects.work` |
+| Office staff (staff, leave, payroll) | `/staff` | `staff.ownleave` (own record), `staff.payroll` (everyone) |
+| Assets (what we own, who has it) | `/assets` | `assets.own` (View: own items; Add & edit: all) |
+| Apps (EfuLogistix, EfuChat) | `/apps` | `apps.health` |
 | Roles & access (admin) | `/admin/roles` | `admin.roles` (Add & edit) |
 
 Access levels: **No access → View → Add & edit → Delete**, plus **Approve** where it applies.

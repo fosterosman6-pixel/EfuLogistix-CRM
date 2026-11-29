@@ -301,6 +301,8 @@
 
     private async Task MarkVisitDoneAsync(RankVisit v)
     {
+        // Access may have been reduced since the page opened.
+        if (!(await Permissions.CurrentAsync()).Can(Features.Marketing, AccessLevel.Edit)) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var row = await db.RankVisits.FindAsync(v.Id);
         if (row is null) return;

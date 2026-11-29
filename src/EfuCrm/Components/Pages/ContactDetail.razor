@@ -170,12 +170,18 @@ else
 
     private async Task LoadAsync()
     {
+        var id = Id;
         await using var db = await DbFactory.CreateDbContextAsync();
-        _contact = await db.Contacts.AsNoTracking()
-            .Include(c => c.Cards).Include(c => c.Activities).Include(c => c.Reminders)
-            .FirstOrDefaultAsync(c => c.Id == Id);
-        _card = _contact?.Cards.OrderByDescending(c => c.StageChangedAt).FirstOrDefault();
+        var contact = await db.Contacts.AsNoTracking()
+            .Include(c => c.Cards).Include(c => c.Activities).Include(c => c.Reminders).AsSplitQuery()
+            .FirstOrDefaultAsync(c => c.Id == id);
+        if (id != Id) return; // the page moved to another contact while this loaded
+        _contact = contact;
+        _card = contact?.Cards.OrderByDescending(c => c.StageChangedAt).FirstOrDefault();
     }
+
+    /// <summary>Saves only for the contact on screen, and only once it has loaded.</summary>
+    private bool OnShownContact(int contactId) => _contact is not null && _contact.Id == contactId && contactId == Id;
 
     private string Subtitle()
     {
@@ -215,11 +221,16 @@ else
         {
             if (!_canEdit || string.IsNullOrWhiteSpace(_text)) return;
             var contactId = Id; // the page can move to another contact while this saves
+            if (!OnShownContact(contactId)) return;
+            if (!(await Permissions.CurrentAsync()).Can(Features.Contacts, AccessLevel.Edit)) return;
+            var text = _text;
+            var minutes = _minutes;
             await using var db = await DbFactory.CreateDbContextAsync();
-            db.Activities.Add(new Activity { ContactId = contactId, Kind = _kind, Text = _text.Trim(), Minutes = _kind == ActivityKind.Call ? _minutes : null, ByName = _byName });
+            db.Activities.Add(new Activity { ContactId = contactId, Kind = _kind, Text = text.Trim(), Minutes = _kind == ActivityKind.Call ? minutes : null, ByName = _byName });
             await db.SaveChangesAsync();
-            _text = null;
-            _minutes = null;
+            // Clear the box only if nothing new was typed while saving.
+            if (_text == text) _text = null;
+            if (_minutes == minutes) _minutes = null;
             await LoadAsync();
         }
         finally { _savingNote = false; }
@@ -251,11 +262,14 @@ else
         {
             if (!_canEdit || string.IsNullOrWhiteSpace(_reminderTitle) || _reminderDate is null) return;
             var contactId = Id;
+            if (!OnShownContact(contactId)) return;
+            if (!(await Permissions.CurrentAsync()).Can(Features.Contacts, AccessLevel.Edit)) return;
+            var title = _reminderTitle;
             var local = _reminderDate.Value.Date + (_reminderTime ?? TimeSpan.FromHours(9));
             await using var db = await DbFactory.CreateDbContextAsync();
-            db.Reminders.Add(new Reminder { ContactId = contactId, Title = _reminderTitle.Trim(), DueAt = MalawiTime.ToUtc(local) });
+            db.Reminders.Add(new Reminder { ContactId = contactId, Title = title.Trim(), DueAt = MalawiTime.ToUtc(local) });
             await db.SaveChangesAsync();
-            _reminderTitle = null;
+            if (_reminderTitle == title) _reminderTitle = null;
             await LoadAsync();
         }
         finally { _savingReminder = false; }

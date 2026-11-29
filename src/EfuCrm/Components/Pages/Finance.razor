@@ -1,0 +1,467 @@
+@page "/finance"
+@attribute [Feature(Features.FinanceMoney)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Finance" Subtitle="Money in and out for both branches">
+    <Actions>
+        <MudSelect T="string" Value="_product" ValueChanged="ProductChangedAsync" Label="Branch" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:190px">
+            <MudSelectItem T="string" Value="@All">All</MudSelectItem>
+            @foreach (var p in Enum.GetValues<Product>())
+            {
+                <MudSelectItem T="string" Value="@p.ToString()">@p.Label()</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="DateOnly" Value="_month" ValueChanged="MonthChangedAsync" Label="Period" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:170px">
+            @foreach (var m in _months)
+            {
+                <MudSelectItem T="DateOnly" Value="m">@m.ToString("MMMM yyyy")</MudSelectItem>
+            }
+        </MudSelect>
+    </Actions>
+</PageHeader>
+
+<div class="d-flex flex-wrap gap-3 mb-4">
+    <StatCard Icon="@Icons.Material.Filled.Payments" Value="@ErpText.Short(_income)" Label="Income" Hint="@($"{_month:MMMM} so far")" />
+    <StatCard Icon="@Icons.Material.Filled.ShoppingBag" Value="@ErpText.Short(_expenses)" Label="Expenses" Hint="office, app costs, staff" />
+    <StatCard Icon="@Icons.Material.Filled.Insights" Value="@ErpText.Short(_income - _expenses)" Label="Profit" Hint="income minus expenses"
+              ValueColour="@(_income - _expenses >= 0 ? "#4D7300" : "#B42318")" />
+    @if (_canInvoices)
+    {
+        <StatCard Icon="@Icons.Material.Filled.ReceiptLong" Value="@ErpText.Short(_owed)" Label="Owed to us" Hint="@($"{_unpaid} invoices unpaid")" ValueColour="#9A5B00" />
+    }
+</div>
+
+<div class="d-flex flex-wrap gap-4 mb-4">
+    <div class="efu-card" style="flex:1 1 360px">
+        <div class="d-flex justify-space-between align-center mb-3">
+            <h2 class="efu-h2">Income by source</h2>
+            <Pill Kind="lime">From the apps nightly</Pill>
+        </div>
+        <BarList Rows="_sources" />
+    </div>
+    <div class="efu-card" style="flex:1.4 1 420px">
+        <h2 class="efu-h2 mb-2">Income vs expenses (MWK m)</h2>
+        <MudChart ChartType="ChartType.Line" ChartSeries="_series" XAxisLabels="_chartMonths" Width="100%" Height="240px" ChartOptions="_chartOptions" />
+    </div>
+</div>
+
+<div class="d-flex flex-wrap gap-4 align-start">
+    @if (_canInvoices)
+    {
+        <div class="efu-card" style="flex:1.5 1 480px">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <h2 class="efu-h2">Client invoices</h2>
+                @if (_canEditInvoices)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="StartInvoice">New invoice</MudButton>
+                }
+            </div>
+
+            @if (_invoice is not null)
+            {
+                <div class="pa-3 mb-3" style="background:#F3F5F9;border-radius:12px">
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="_invoice.ClientName" Label="Client" Variant="Variant.Outlined" Required="true" /></MudItem>
+                        <MudItem xs="12" sm="6"><MudTextField @bind-Value="_invoice.For" Label="For" Variant="Variant.Outlined" /></MudItem>
+                        <MudItem xs="12" sm="4"><MudNumericField @bind-Value="_invoice.Amount" Label="Amount (MWK)" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" /></MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudSelect T="Product" @bind-Value="_invoice.Product" Label="Branch" Variant="Variant.Outlined">
+                                @foreach (var p in Enum.GetValues<Product>())
+                                {
+                                    <MudSelectItem T="Product" Value="p">@p.Label()</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="4"><MudDatePicker @bind-Date="_invoiceDue" Label="Due" Variant="Variant.Outlined" /></MudItem>
+                    </MudGrid>
+                    <div class="d-flex gap-2 mt-3">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveInvoiceAsync"
+                                   Disabled="@(_saving || string.IsNullOrWhiteSpace(_invoice.ClientName) || _invoice.Amount <= 0)">Save as draft</MudButton>
+                        <MudButton Variant="Variant.Outlined" OnClick="() => _invoice = null" Disabled="_saving">Cancel</MudButton>
+                    </div>
+                </div>
+            }
+
+            <MudTable T="Invoice" Items="_invoices" Hover="true" Elevation="0" Dense="true" Breakpoint="Breakpoint.Sm">
+                <HeaderContent><MudTh>Client</MudTh><MudTh>For</MudTh><MudTh>Amount</MudTh><MudTh>Status</MudTh><MudTh></MudTh></HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Client"><b>@context.ClientName</b><div class="efu-muted">@context.Number</div></MudTd>
+                    <MudTd DataLabel="For">@context.For</MudTd>
+                    <MudTd DataLabel="Amount"><b>@Stages.Mwk(context.Amount)</b></MudTd>
+                    <MudTd DataLabel="Status"><Pill Kind="@InvoiceKind(context)">@InvoiceText(context)</Pill></MudTd>
+                    <MudTd>
+                        @if (_canEditInvoices && context.Status == InvoiceStatus.Draft)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => MarkSentAsync(context)" Disabled="_saving">Mark sent</MudButton>
+                        }
+                        else if (_canEditInvoices && context.Status == InvoiceStatus.Sent)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="() => RecordPaymentAsync(context)" Disabled="_saving">Record payment</MudButton>
+                        }
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent><div class="efu-muted pa-3">No invoices yet.</div></NoRecordsContent>
+            </MudTable>
+        </div>
+    }
+
+    <div class="d-flex flex-column gap-4" style="flex:1 1 340px">
+        <div class="efu-card">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <h2 class="efu-h2">Money in and out</h2>
+                @if (_canEditMoney)
+                {
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="StartEntry">Add</MudButton>
+                }
+            </div>
+
+            @if (_entry is not null)
+            {
+                <div class="pa-3 mb-3" style="background:#F3F5F9;border-radius:12px">
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6">
+                            <MudSelect T="MoneyKind" @bind-Value="_entry.Kind" Label="Kind" Variant="Variant.Outlined">
+                                <MudSelectItem T="MoneyKind" Value="MoneyKind.Expense">Expense</MudSelectItem>
+                                <MudSelectItem T="MoneyKind" Value="MoneyKind.Income">Income</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudSelect T="Product" @bind-Value="_entry.Product" Label="Branch" Variant="Variant.Outlined">
+                                @foreach (var p in Enum.GetValues<Product>())
+                                {
+                                    <MudSelectItem T="Product" Value="p">@p.Label()</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12"><MudTextField @bind-Value="_entry.Description" Label="Item" Variant="Variant.Outlined" Required="true" /></MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudAutocomplete T="string" @bind-Value="_entry.Category" Label="Type" Variant="Variant.Outlined" CoerceValue="true"
+                                             SearchFunc="SearchCategories" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6"><MudNumericField @bind-Value="_entry.Amount" Label="Amount (MWK)" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" /></MudItem>
+                        <MudItem xs="12"><MudDatePicker @bind-Date="_entryDay" Label="Date" Variant="Variant.Outlined" /></MudItem>
+                    </MudGrid>
+                    <div class="d-flex gap-2 mt-3">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveEntryAsync"
+                                   Disabled="@(_saving || string.IsNullOrWhiteSpace(_entry.Description) || _entry.Amount <= 0)">Save</MudButton>
+                        <MudButton Variant="Variant.Outlined" OnClick="() => _entry = null" Disabled="_saving">Cancel</MudButton>
+                    </div>
+                </div>
+            }
+
+            @foreach (var e in _recent)
+            {
+                <div class="d-flex justify-space-between align-center gap-2 py-2" style="border-bottom:1px solid #EEF1F6">
+                    <div style="min-width:0">
+                        <b>@e.Description</b>
+                        <div class="efu-muted">@e.Day.ToString("d MMM") · @e.Product.Label()</div>
+                    </div>
+                    <Pill Kind="@(e.Kind == MoneyKind.Income ? "lime" : "plain")">@(string.IsNullOrEmpty(e.Category) ? e.Kind.ToString() : e.Category)</Pill>
+                    <b style="white-space:nowrap;color:@(e.Kind == MoneyKind.Income ? "#4D7300" : "#0F1B38")">@(e.Kind == MoneyKind.Income ? "+" : "−") @Stages.Mwk(e.Amount)</b>
+                </div>
+            }
+            @if (_recent.Count == 0)
+            {
+                <div class="efu-muted">Nothing recorded in @_month.ToString("MMMM").</div>
+            }
+        </div>
+
+        @if (_canTax)
+        {
+            <div class="efu-card">
+                <div class="d-flex justify-space-between align-center mb-2">
+                    <h2 class="efu-h2">Tax (MRA)</h2>
+                    @if (_canEditTax && !_editTax)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => _editTax = true">Edit</MudButton>
+                    }
+                </div>
+                @foreach (var t in _tax)
+                {
+                    @if (_editTax)
+                    {
+                        <MudTextField @bind-Value="t.Value" Label="@t.Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" />
+                    }
+                    else
+                    {
+                        <div class="d-flex justify-space-between py-1"><span>@t.Name</span><b>@(string.IsNullOrWhiteSpace(t.Value) ? "Set with the accountant" : t.Value)</b></div>
+                    }
+                }
+                @if (_editTax)
+                {
+                    <div class="d-flex gap-2 mt-1">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveTaxAsync" Disabled="_saving">Save</MudButton>
+                        <MudButton Variant="Variant.Outlined" OnClick="CancelTaxAsync" Disabled="_saving">Cancel</MudButton>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private const string All = "all";
+    private static readonly string[] Categories = ["Office", "App costs", "Transport", "Staff", "Marketing", "Equipment", "Client invoices", "Other"];
+    private static readonly string[] SourceColours = ["#0A2253", "#1E3A78", "#7F95C4", "#A6D41C", "#C9D3E8"];
+
+    private string _product = All;
+    private DateOnly _month;
+    private readonly List<DateOnly> _months = [];
+    private bool _canEditMoney, _canInvoices, _canEditInvoices, _canTax, _canEditTax, _saving, _editTax;
+    private decimal _income, _expenses, _owed;
+    private int _unpaid, _loadVersion;
+    private List<BarList.Row> _sources = [];
+    private List<ChartSeries> _series = [];
+    private string[] _chartMonths = [];
+    private List<Invoice> _invoices = [];
+    private List<MoneyEntry> _recent = [];
+    private List<TaxItem> _tax = [];
+    private Invoice? _invoice;
+    private DateTime? _invoiceDue;
+    private MoneyEntry? _entry;
+    private DateTime? _entryDay;
+    private readonly ChartOptions _chartOptions = new() { ChartPalette = ["#0A2253", "#7DA80F"], YAxisTicks = 4 };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var first = new DateOnly(MalawiTime.Today.Year, MalawiTime.Today.Month, 1);
+        for (var i = 0; i < 12; i++) _months.Add(first.AddMonths(-i));
+        _month = first;
+        await ReadAccessAsync();
+        await LoadAsync();
+    }
+
+    private async Task ReadAccessAsync()
+    {
+        var a = await Permissions.CurrentAsync();
+        _canEditMoney = a.Can(Features.FinanceMoney, AccessLevel.Edit);
+        _canInvoices = a.Can(Features.FinanceInvoices);
+        _canEditInvoices = a.Can(Features.FinanceInvoices, AccessLevel.Edit);
+        _canTax = a.Can(Features.FinanceTax);
+        _canEditTax = a.Can(Features.FinanceTax, AccessLevel.Edit);
+    }
+
+    private async Task ProductChangedAsync(string v) { _product = v; await LoadAsync(); }
+    private async Task MonthChangedAsync(DateOnly v) { _month = v; await LoadAsync(); }
+
+    private Product? Filter => Enum.TryParse<Product>(_product, out var p) ? p : null;
+
+    private async Task LoadAsync()
+    {
+        var version = ++_loadVersion;
+        var month = _month;
+        var filter = Filter;
+        var end = month.AddMonths(1);
+        var chartStart = month.AddMonths(-5);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var money = db.MoneyEntries.AsNoTracking().Where(m => m.Day >= chartStart && m.Day < end);
+        if (filter is not null) money = money.Where(m => m.Product == filter);
+        var entries = await money.ToListAsync();
+
+        // Income the apps report every night (5% commission and walk-in fees from EfuLogistix, Market fees from EfuChat).
+        var appIncome = new List<(DateOnly Day, string Source, Product Product, decimal Amount)>();
+        if (filter is null or Product.EfuLogistix or Product.EfuChat)
+        {
+            var stats = await db.AppStats.AsNoTracking()
+                .Where(s => s.Day >= chartStart && s.Day < end && (s.Key == AppStatKeys.Commission || s.Key == AppStatKeys.MarketFees))
+                .ToListAsync();
+            foreach (var s in stats)
+            {
+                var product = s.App == ProductApp.EfuLogistix ? Product.EfuLogistix : Product.EfuChat;
+                if (filter is not null && filter != product) continue;
+                var source = s.App == ProductApp.EfuLogistix ? "Fleet app commission and fees" : "EfuChat Market fees";
+                appIncome.Add((s.Day, source, product, s.Value));
+            }
+        }
+
+        var inMonth = entries.Where(e => e.Day >= month).ToList();
+        var appInMonth = appIncome.Where(a => a.Day >= month).ToList();
+        var income = inMonth.Where(e => e.Kind == MoneyKind.Income).Sum(e => e.Amount) + appInMonth.Sum(a => a.Amount);
+        var expenses = inMonth.Where(e => e.Kind == MoneyKind.Expense).Sum(e => e.Amount);
+
+        var bySource = appInMonth.GroupBy(a => a.Source).Select(g => (g.Key, Sum: g.Sum(x => x.Amount)))
+            .Concat(inMonth.Where(e => e.Kind == MoneyKind.Income)
+                .GroupBy(e => string.IsNullOrEmpty(e.Category) ? e.Product.Label() : e.Category).Select(g => (g.Key, Sum: g.Sum(x => x.Amount))))
+            .GroupBy(x => x.Key).Select(g => (g.Key, Sum: g.Sum(x => x.Sum))).OrderByDescending(x => x.Sum).ToList();
+        var sources = bySource.Select((x, i) => new BarList.Row(x.Key, (double)x.Sum, SourceColours[i % SourceColours.Length], Stages.Mwk(x.Sum))).ToList();
+
+        var months = Enumerable.Range(0, 6).Select(i => chartStart.AddMonths(i)).ToList();
+        double[] Line(Func<DateOnly, DateOnly, decimal> sum) => months.Select(m => ErpText.Millions(sum(m, m.AddMonths(1)))).ToArray();
+        var series = new List<ChartSeries>
+        {
+            new() { Name = "Income", Data = Line((a, b) => entries.Where(e => e.Kind == MoneyKind.Income && e.Day >= a && e.Day < b).Sum(e => e.Amount)
+                                                       + appIncome.Where(x => x.Day >= a && x.Day < b).Sum(x => x.Amount)) },
+            new() { Name = "Expenses", Data = Line((a, b) => entries.Where(e => e.Kind == MoneyKind.Expense && e.Day >= a && e.Day < b).Sum(e => e.Amount)) },
+        };
+
+        List<Invoice> invoices = [];
+        decimal owed = 0;
+        var unpaid = 0;
+        if (_canInvoices)
+        {
+            var q = db.Invoices.AsNoTracking();
+            if (filter is not null) q = q.Where(i => i.Product == filter);
+            var open = await q.Where(i => i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Sent).OrderBy(i => i.DueOn).ToListAsync();
+            var recent = await q.Where(i => i.Status == InvoiceStatus.Paid || i.Status == InvoiceStatus.Cancelled)
+                .OrderByDescending(i => i.Id).Take(10).ToListAsync();
+            invoices = open.Concat(recent).ToList();
+            owed = open.Where(i => i.Status == InvoiceStatus.Sent).Sum(i => i.Amount);
+            unpaid = open.Count(i => i.Status == InvoiceStatus.Sent);
+        }
+
+        var tax = _canTax ? await db.TaxItems.AsNoTracking().OrderBy(t => t.Order).ToListAsync() : [];
+
+        if (version != _loadVersion) return; // a newer filter is loading; keep its result
+        _income = income;
+        _expenses = expenses;
+        _sources = sources;
+        _series = series;
+        _chartMonths = months.Select(m => m.ToString("MMM")).ToArray();
+        _recent = inMonth.OrderByDescending(e => e.Day).ThenByDescending(e => e.Id).Take(12).ToList();
+        _invoices = invoices;
+        _owed = owed;
+        _unpaid = unpaid;
+        _tax = tax;
+        _editTax = false;
+    }
+
+    private static string InvoiceKind(Invoice i) => i.Status switch
+    {
+        InvoiceStatus.Paid => "lime",
+        InvoiceStatus.Cancelled => "plain",
+        InvoiceStatus.Draft => "plain",
+        _ when i.DueOn is { } d && d < MalawiTime.TodayDate => "red",
+        _ => "warn"
+    };
+
+    private static string InvoiceText(Invoice i) => i.Status switch
+    {
+        InvoiceStatus.Paid => "Paid",
+        InvoiceStatus.Cancelled => "Cancelled",
+        InvoiceStatus.Draft => "Draft",
+        _ when i.DueOn is { } d && d < MalawiTime.TodayDate => $"Overdue {MalawiTime.TodayDate.DayNumber - d.DayNumber} days",
+        _ when i.DueOn is { } d => $"Due {d:d MMM}",
+        _ => "Sent"
+    };
+
+    private Task<IEnumerable<string>> SearchCategories(string? text, CancellationToken _) =>
+        Task.FromResult(Categories.Where(c => string.IsNullOrWhiteSpace(text) || c.Contains(text, StringComparison.OrdinalIgnoreCase)));
+
+    private async Task<string> MyNameAsync() => (await Auth.GetAuthenticationStateAsync()).User.Identity?.Name ?? "";
+
+    private void StartInvoice()
+    {
+        _invoice = new Invoice { Product = Filter ?? Product.EfuLogistix };
+        _invoiceDue = MalawiTime.Today.AddDays(14);
+    }
+
+    private async Task SaveInvoiceAsync()
+    {
+        if (_saving || _invoice is null) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync(); // access may have changed since the page opened
+            if (!_canEditInvoices) return;
+            var draft = new Invoice
+            {
+                ClientName = _invoice.ClientName.Trim(), For = _invoice.For.Trim(), Amount = _invoice.Amount, Product = _invoice.Product,
+                DueOn = _invoiceDue is { } d ? DateOnly.FromDateTime(d) : null
+            };
+            if (draft.ClientName.Length == 0 || draft.Amount <= 0) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var saved = await ErpService.CreateInvoiceAsync(db, draft);
+            Snackbar.Add($"{saved.Number} saved as a draft", Severity.Success);
+            _invoice = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task MarkSentAsync(Invoice i)
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canEditInvoices) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var n = await db.Invoices.Where(x => x.Id == i.Id && x.Status == InvoiceStatus.Draft)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, InvoiceStatus.Sent));
+            if (n == 0) Snackbar.Add("Someone changed this invoice; the list is refreshed.", Severity.Warning);
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task RecordPaymentAsync(Invoice i)
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canEditInvoices) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var ok = await ErpService.RecordPaymentAsync(db, i.Id, MalawiTime.TodayDate, await MyNameAsync());
+            Snackbar.Add(ok ? $"{i.Number} paid; the income is recorded" : "This invoice is already paid or cancelled.", ok ? Severity.Success : Severity.Warning);
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private void StartEntry()
+    {
+        _entry = new MoneyEntry { Kind = MoneyKind.Expense, Product = Filter ?? Product.Office, Category = "Office" };
+        _entryDay = MalawiTime.Today;
+    }
+
+    private async Task SaveEntryAsync()
+    {
+        if (_saving || _entry is null) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canEditMoney) return;
+            var e = new MoneyEntry
+            {
+                Kind = _entry.Kind, Product = _entry.Product, Category = (_entry.Category ?? "").Trim(), Description = _entry.Description.Trim(),
+                Amount = _entry.Amount, Day = _entryDay is { } d ? DateOnly.FromDateTime(d) : MalawiTime.TodayDate, AddedBy = await MyNameAsync()
+            };
+            if (e.Description.Length == 0 || e.Amount <= 0) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.MoneyEntries.Add(e);
+            await db.SaveChangesAsync();
+            Snackbar.Add("Saved", Severity.Success);
+            _entry = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task SaveTaxAsync()
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_canEditTax) return;
+            var values = _tax.Select(t => (t.Id, Value: (t.Value ?? "").Trim())).ToList();
+            await using var db = await DbFactory.CreateDbContextAsync();
+            foreach (var (id, value) in values)
+                await db.TaxItems.Where(t => t.Id == id).ExecuteUpdateAsync(s => s.SetProperty(t => t.Value, value));
+            Snackbar.Add("Tax notes saved", Severity.Success);
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task CancelTaxAsync() => await LoadAsync();
+}

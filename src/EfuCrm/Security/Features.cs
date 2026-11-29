@@ -27,7 +27,7 @@ public static class Features
     public const string Marketing = "crm.marketing";
     public const string Funders = "crm.funders";
 
-    // ERP (screens come later; access can already be set)
+    // ERP
     public const string FinanceMoney = "finance.money";
     public const string FinanceInvoices = "finance.invoices";
     public const string FinanceTax = "finance.tax";
@@ -67,10 +67,10 @@ public static class Features
 
         new(Projects, SectionProjects, "Projects and hours"),
 
-        new(StaffOwnLeave, SectionStaff, "Own leave requests", Note: "Sees only their own record"),
-        new(StaffPayroll, SectionStaff, "Payroll"),
+        new(StaffOwnLeave, SectionStaff, "Own leave requests", Note: "Sees only their own record and leave"),
+        new(StaffPayroll, SectionStaff, "Payroll", Note: "View: all staff and pay. Add & edit: manage staff and approve leave"),
 
-        new(AssetsOwn, SectionAssets, "Items signed out to them", Note: "Sees only their own items"),
+        new(AssetsOwn, SectionAssets, "Assets", Note: "View: only items signed out to them. Add & edit: all items and hand-overs"),
 
         new(Apps, SectionApps, "Apps (EfuLogistix, EfuChat)", Note: "Daily numbers and what needs attention"),
         new(AppsPeople, SectionApps, "Across our apps on contact pages", Note: "Trips, EfuChat use and opt-ins per person"),
