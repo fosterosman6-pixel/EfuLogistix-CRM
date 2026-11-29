@@ -39,6 +39,8 @@ Development uses SQL Server LocalDB (Windows) and adds sample data. On Mac/Linux
 
 ## Deploy to Azure
 
+Before every deployment, go through [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md) (the 10-step pre-deploy check).
+
 1. **Azure SQL:** create a SQL server + database (Basic or S0 is enough to start). Allow Azure services in its firewall.
 2. **App Service:** Linux, .NET 8, name `efulogistix-crm` (or change `APP_NAME` in the workflow).
    - Configuration → General settings: **Web sockets On**, **ARR affinity On**, Always on On.
