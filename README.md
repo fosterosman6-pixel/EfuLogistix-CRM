@@ -40,6 +40,11 @@ Development uses SQL Server LocalDB (Windows) and adds sample data. On Mac/Linux
 
 Before every deployment, go through [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md) (the 10-step pre-deploy check).
 
+**Quick way:** open [Azure Cloud Shell](https://shell.azure.com) (Bash) and run
+`curl -fsSL https://raw.githubusercontent.com/fosterosman6-pixel/EfuLogistix-CRM/crm-first-version/scripts/azure-setup.sh -o azure-setup.sh && bash azure-setup.sh`.
+It does steps 1 and 2 below (and turns on logs); you type the admin password, the database password is generated and never shown.
+The steps by hand:
+
 1. **Azure SQL:** create a SQL server + database (Basic or S0 is enough to start). Allow Azure services in its firewall.
 2. **App Service:** Linux, .NET 8, name `efulogistix-crm` (or change `APP_NAME` in the workflow).
    - Configuration → General settings: **Web sockets On**, **ARR affinity On**, Always on On.
