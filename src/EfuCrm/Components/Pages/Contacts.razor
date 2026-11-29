@@ -49,7 +49,7 @@
             <MudItem xs="12"><MudCheckBox T="bool" @bind-Value="_new.SmsConsent" Label="Said yes to SMS messages from us" /></MudItem>
         </MudGrid>
         <div class="d-flex gap-2 mt-3">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="@string.IsNullOrWhiteSpace(_new.Name)">Save</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_new.Name))">Save</MudButton>
             <MudButton Variant="Variant.Outlined" OnClick="() => _adding = false">Cancel</MudButton>
         </div>
     </div>
@@ -83,7 +83,7 @@
         <MudTd DataLabel="Pipeline">
             @if (context.PipelineText is not null) { <Pill Kind="@context.PipelineKind">@context.PipelineText</Pill> }
         </MudTd>
-        <MudTd DataLabel="Last contact" Class="efu-muted">@(context.LastAt?.ToLocalTime().ToString("d MMM") ?? "—")</MudTd>
+        <MudTd DataLabel="Last contact" Class="efu-muted">@(context.LastAt?.ToMalawi().ToString("d MMM") ?? "—")</MudTd>
     </RowTemplate>
     <PagerContent><MudTablePager HideRowsPerPage="true" /></PagerContent>
 </MudTable>
@@ -143,18 +143,25 @@
         Pipeline.DriverRecruitment => "Driver",
         _ => "Client"
     };
+    private bool _saving;
 
     private async Task AddAsync()
     {
-        if (!_canEdit || string.IsNullOrWhiteSpace(_new.Name)) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        _new.Name = _new.Name.Trim();
-        db.Contacts.Add(_new);
-        await db.SaveChangesAsync();
-        Snackbar.Add($"{_new.Name} added", Severity.Success);
-        var id = _new.Id;
-        _new = new Contact();
-        _adding = false;
-        Nav.NavigateTo($"contacts/{id}");
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            if (!_canEdit || string.IsNullOrWhiteSpace(_new.Name)) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            _new.Name = _new.Name.Trim();
+            db.Contacts.Add(_new);
+            await db.SaveChangesAsync();
+            Snackbar.Add($"{_new.Name} added", Severity.Success);
+            var id = _new.Id;
+            _new = new Contact();
+            _adding = false;
+            Nav.NavigateTo($"contacts/{id}");
+        }
+        finally { _saving = false; }
     }
 }

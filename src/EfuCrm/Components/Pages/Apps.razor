@@ -91,7 +91,7 @@
     protected override async Task OnInitializedAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = MalawiTime.TodayDate;
         var days = Enumerable.Range(0, 7).Select(i => today.AddDays(i - 6)).ToArray();
         _days = days.Select(d => d.ToDateTime(TimeOnly.MinValue).ToString("ddd")).ToArray();
 
@@ -107,9 +107,10 @@
             var cfg = AppsConfig.CurrentValue.For(app);
             var st = states.FirstOrDefault(s => s.App == app);
             var (text, kind) = !cfg.IsConfigured ? ("Not connected", "plain")
+                : cfg.InsecureAddress() is not null ? ("Address must start with https://", "red")
                 : st?.LastError is not null ? ("Last read failed", "red")
                 : st?.LastSuccessAt is null ? ("Waiting for first read", "warn")
-                : ($"Read {st.LastSuccessAt.Value.ToLocalTime():HH:mm}", "lime");
+                : ($"Read {st.LastSuccessAt.Value.ToMalawi():HH:mm}", "lime");
 
             var p = new AppPanel
             {

@@ -20,11 +20,19 @@ internal sealed class IdentityRedirectManager(NavigationManager navigationManage
     {
         uri ??= "";
 
-        // Prevent open redirects.
+        // Prevent open redirects: the final destination must stay on this site.
         if (!Uri.IsWellFormedUriString(uri, UriKind.Relative)
             || uri.StartsWith("//", StringComparison.Ordinal))
         {
-            uri = navigationManager.ToBaseRelativePath(uri);
+            try { uri = navigationManager.ToBaseRelativePath(uri); }
+            catch (ArgumentException) { uri = ""; }
+        }
+        uri = uri.TrimStart('/', '\\');
+        var baseUri = new Uri(navigationManager.BaseUri);
+        if (!Uri.TryCreate(baseUri, uri, out var resolved)
+            || !string.Equals(resolved.GetLeftPart(UriPartial.Authority), baseUri.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+        {
+            uri = "";
         }
 
         // During static rendering, NavigateTo throws a NavigationException which is handled by the framework as a redirect.

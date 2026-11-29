@@ -61,7 +61,7 @@
 <div class="efu-card">
     <div class="d-flex justify-space-between align-center mb-2">
         <h2 class="efu-h2">Follow-ups due today</h2>
-        <Pill Kind="navy">@DateTime.Now.ToString("ddd d MMM")</Pill>
+        <Pill Kind="navy">@MalawiTime.Now.ToString("ddd d MMM")</Pill>
     </div>
     @foreach (var r in _followUps)
     {
@@ -70,8 +70,8 @@
                 <a href="contacts/@r.ContactId" style="font-weight:700;color:#0F1B38;text-decoration:none">@r.Contact?.Name</a>
                 <div class="efu-muted">@r.Title</div>
             </div>
-            <b style="font-size:14px;color:@(r.DueAt < DateTime.UtcNow.Date ? "#B42318" : "#0F1B38")">@(r.DueAt < DateTime.UtcNow.Date ? "Overdue" : r.DueAt.ToLocalTime().ToString("HH:mm"))</b>
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => DoneAsync(r)">Done</MudButton>
+            <b style="font-size:14px;color:@(r.DueAt < DateTime.UtcNow.Date ? "#B42318" : "#0F1B38")">@(r.DueAt < DateTime.UtcNow.Date ? "Overdue" : r.DueAt.ToMalawi().ToString("HH:mm"))</b>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => DoneAsync(r)" Disabled="@(!_canEditContacts)">Done</MudButton>
         </div>
     }
     @if (_followUps.Count == 0) { <div class="efu-muted">Nothing due today.</div> }
@@ -88,13 +88,14 @@
     private List<Reminder> _followUps = [];
     private List<FunderProgram> _deadlines = [];
 
-    private static string PartOfDay() => DateTime.Now.Hour switch { < 12 => "morning", < 17 => "afternoon", _ => "evening" };
+    private static string PartOfDay() => MalawiTime.Now.Hour switch { < 12 => "morning", < 17 => "afternoon", _ => "evening" };
 
     protected override async Task OnInitializedAsync()
     {
         var access = await Permissions.CurrentAsync();
         _firstName = access.DisplayName.Split(' ')[0];
         _seesFunders = access.Can(Features.Funders);
+        _canEditContacts = access.Can(Features.Contacts, AccessLevel.Edit);
         await LoadAsync();
     }
 
@@ -132,8 +133,12 @@
         }
     }
 
+    private bool _canEditContacts;
+
     private async Task DoneAsync(Reminder r)
     {
+        // Same rule as the contact page: only people who can edit contacts close their reminders.
+        if (!(await Permissions.CurrentAsync()).Can(Features.Contacts, AccessLevel.Edit)) return;
         await using var db = await DbFactory.CreateDbContextAsync();
         var row = await db.Reminders.FindAsync(r.Id);
         if (row is null) return;

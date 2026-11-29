@@ -30,6 +30,18 @@ public sealed class AppEndpointOptions
     public string? AdminUrl { get; set; }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(SummaryUrl) && !string.IsNullOrWhiteSpace(ErpKey);
+
+    /// <summary>The keys are only ever sent over https. Returns the problem, or null when both addresses are safe.</summary>
+    public string? InsecureAddress()
+    {
+        foreach (var (name, url) in new[] { ("SummaryUrl", SummaryUrl), ("PeopleUrl", PeopleUrl) })
+        {
+            if (string.IsNullOrWhiteSpace(url)) continue;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps)
+                return $"{name} must be an https:// address. Nothing was sent.";
+        }
+        return null;
+    }
 }
 
 public sealed class AppsOptions
@@ -70,6 +82,14 @@ public sealed class AppSyncService(
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>People are read in pages of this size, sorted by phone number.</summary>
+    public const int PageSize = 1000;
+
+    /// <summary>Days kept on the Apps page chart; any missing day in this window is filled in.</summary>
+    public const int ChartDays = 7;
+
+    private static string? Fit(string? s, int max) => s is null ? null : s.Length <= max ? s : s[..max];
+
     public async Task SyncAllAsync(CancellationToken ct)
     {
         foreach (var app in Enum.GetValues<ProductApp>())
@@ -86,11 +106,25 @@ public sealed class AppSyncService(
         if (state is null) db.AppSyncStates.Add(state = new AppSyncState { App = app });
         state.LastTryAt = DateTime.UtcNow;
 
+        var insecure = cfg.InsecureAddress();
+        if (insecure is not null)
+        {
+            log.LogError("Reading {App} skipped: {Problem}", app, insecure);
+            state.LastError = insecure;
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         try
         {
-            // Today and yesterday, so late-arriving numbers for yesterday are corrected.
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
-            foreach (var day in new[] { today.AddDays(-1), today })
+            // Malawi days. Today and yesterday are always read again, so late numbers are corrected;
+            // any other day in the chart window that is still missing is filled in too.
+            var today = MalawiTime.TodayDate;
+            var first = today.AddDays(-(ChartDays - 1));
+            var haveDays = await db.AppStats.Where(s => s.App == app && s.Day >= first).Select(s => s.Day).Distinct().ToListAsync(ct);
+            var days = Enumerable.Range(0, ChartDays).Select(i => first.AddDays(i))
+                .Where(d => d >= today.AddDays(-1) || !haveDays.Contains(d)).ToList();
+            foreach (var day in days)
             {
                 var summary = await PostAsync<SummaryResponse>(app, cfg, cfg.SummaryUrl!, new { p_day = day.ToString("yyyy-MM-dd") }, ct);
                 if (summary is null) continue;
@@ -106,7 +140,19 @@ public sealed class AppSyncService(
             if (!string.IsNullOrWhiteSpace(cfg.PeopleUrl))
             {
                 var since = state.LastSuccessAt?.AddHours(-2) ?? DateTime.UnixEpoch;
-                var people = await PostAsync<List<PersonRow>>(app, cfg, cfg.PeopleUrl, new { p_since = since.ToString("O") }, ct) ?? [];
+                // Read every page before moving the "last read" time on, so nobody is skipped.
+                var people = new List<PersonRow>();
+                string? after = null;
+                while (true)
+                {
+                    var page = await PostAsync<List<PersonRow>>(app, cfg, cfg.PeopleUrl,
+                        new { p_since = since.ToString("O"), p_after = after, p_limit = PageSize }, ct) ?? [];
+                    people.AddRange(page);
+                    if (page.Count < PageSize) break;
+                    var last = page[^1].Phone;
+                    if (string.IsNullOrEmpty(last) || last == after) break; // the app ignored the cursor; stop rather than loop
+                    after = last;
+                }
                 var phones = people.Select(p => AppStatKeys.NormalizePhone(p.Phone)).Where(p => p.Length >= 9).Distinct().ToList();
                 var known = await db.AppPeople.Where(p => p.App == app && phones.Contains(p.Phone)).ToDictionaryAsync(p => p.Phone, ct);
                 foreach (var p in people)
@@ -119,8 +165,8 @@ public sealed class AppSyncService(
                         db.AppPeople.Add(row);
                         known[phone] = row;
                     }
-                    row.Name = p.Name;
-                    row.Role = p.Role;
+                    row.Name = Fit(p.Name, 120);
+                    row.Role = Fit(p.Role, 30);
                     row.JoinedAt = p.JoinedAt;
                     row.LastActiveAt = p.LastActiveAt;
                     row.Count = p.Count;

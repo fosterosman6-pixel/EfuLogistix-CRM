@@ -77,7 +77,7 @@
                                 }
                             </MudSelect>
                             <MudNumericField T="int" @bind-Value="_needTarget" Label="Target" Min="1" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:100px" />
-                            <MudButton Variant="Variant.Outlined" OnClick="SaveNeedAsync" Disabled="@(string.IsNullOrWhiteSpace(_needRoute) || _needVehicle is null)">Set target</MudButton>
+                            <MudButton Variant="Variant.Outlined" OnClick="SaveNeedAsync" Disabled="@(_savingNeed || string.IsNullOrWhiteSpace(_needRoute) || _needVehicle is null)">Set target</MudButton>
                         </div>
                     }
                 </div>
@@ -101,7 +101,7 @@
                                 <td><a href="contacts/@c.ContactId" style="font-weight:700;color:#0F1B38;text-decoration:none">@c.Contact?.Name</a>
                                     @if (!string.IsNullOrEmpty(c.Details)) { <div class="efu-muted">@c.Details</div> }</td>
                                 <td>@(c.VehicleCount > 1 ? $"{c.VehicleType} ×{c.VehicleCount}" : c.VehicleType)</td>
-                                <td class="efu-muted">@c.CreatedAt.ToLocalTime().ToString("d MMM")</td>
+                                <td class="efu-muted">@c.CreatedAt.ToMalawi().ToString("d MMM")</td>
                                 <td><Pill Kind="@Pill.ForStage(Pipeline, c.Stage)">@Stages.Name(Pipeline, c.Stage)</Pill></td>
                             </tr>
                         }
@@ -160,6 +160,8 @@
     {
         _stages = Stages.For(Pipeline);
         _stageLabels = _stages.ToArray();
+        _reached = new int[_stages.Count];
+        _now = new double[_stages.Count];
         var access = await Permissions.CurrentAsync();
         _canEdit = access.Can(FeatureKey, AccessLevel.Edit);
         await LoadAsync();
@@ -208,17 +210,31 @@
         }
     }
 
+    private bool _savingNeed;
+
     private async Task SaveNeedAsync()
     {
-        if (!_canEdit || string.IsNullOrWhiteSpace(_needRoute) || _needVehicle is null) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var route = _needRoute.Trim();
-        var row = await db.RouteNeeds.FirstOrDefaultAsync(n => n.Route == route && n.VehicleType == _needVehicle);
-        if (row is null) db.RouteNeeds.Add(new RouteNeed { Route = route, VehicleType = _needVehicle, Target = _needTarget });
-        else row.Target = _needTarget;
-        await db.SaveChangesAsync();
-        Snackbar.Add("Target saved", Severity.Success);
-        _needRoute = null;
-        await LoadAsync();
+        if (_savingNeed) return;
+        _savingNeed = true;
+        try
+        {
+            if (!_canEdit || string.IsNullOrWhiteSpace(_needRoute) || _needVehicle is null) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var route = _needRoute.Trim();
+            var row = await db.RouteNeeds.FirstOrDefaultAsync(n => n.Route == route && n.VehicleType == _needVehicle);
+            if (row is null) db.RouteNeeds.Add(new RouteNeed { Route = route, VehicleType = _needVehicle, Target = _needTarget });
+            else row.Target = _needTarget;
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException)
+            {
+                Snackbar.Add("Someone saved a target for this route and vehicle at the same time. Check it and try again.", Severity.Warning);
+                await LoadAsync();
+                return;
+            }
+            Snackbar.Add("Target saved", Severity.Success);
+            _needRoute = null;
+            await LoadAsync();
+        }
+        finally { _savingNeed = false; }
     }
 }

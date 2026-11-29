@@ -71,3 +71,7 @@ body { background: #F3F5F9; color: #0F1B38; }
 .efu-matrix td { padding: 10px 8px; border-bottom: 1px solid #DCE1EA; vertical-align: middle; }
 .efu-matrix-section td { background: #F3F5F9; font-weight: 800; font-size: 13px; letter-spacing: .03em; text-transform: uppercase; color: #0A2253; }
 .efu-matrix input[type=radio], .efu-matrix input[type=checkbox] { width: 20px; height: 20px; accent-color: #0A2253; cursor: pointer; }
+
+/* Account menu button around the avatar: looks the same, but works with the keyboard. */
+.efu-avatar-btn { background: none; border: 0; padding: 0; border-radius: 50%; cursor: pointer; }
+.efu-avatar-btn:focus-visible { outline: 3px solid #A6D41C; outline-offset: 2px; }

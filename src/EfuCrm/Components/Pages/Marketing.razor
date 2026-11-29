@@ -51,7 +51,7 @@
                     <td>@(c.SentCount > 0 ? c.SentCount.ToString("#,0") : "—")</td>
                     <td>@(c.Replies > 0 ? c.Replies.ToString() : "—")</td>
                     <td>@(c.SignUps > 0 ? c.SignUps.ToString() : "—")</td>
-                    <td><Pill Kind="@StatusKind(c.Status)">@c.Status.Label()@(c.SendAt is not null && c.Status == CampaignStatus.Scheduled ? $" {c.SendAt.Value.ToLocalTime():d MMM}" : "")</Pill></td>
+                    <td><Pill Kind="@StatusKind(c.Status)">@c.Status.Label()@(c.SendAt is not null && c.Status == CampaignStatus.Scheduled ? $" {c.SendAt.Value.ToMalawi():d MMM}" : "")</Pill></td>
                     <td style="white-space:nowrap">
                         @if (c.Status == CampaignStatus.WaitingApproval && _canApprove)
                         {
@@ -105,10 +105,10 @@
             </MudGrid>
             <div class="efu-muted mt-2">
                 @(_audienceCount is null ? "Passengers who said yes are counted from the fleet app when sending." : $"{_audienceCount:#,0} people in this list.")
-                Only people who said yes to messages in EfuLogistix or EfuChat are included. Campaigns go to the admin for approval before sending.
+                The number is an estimate from contacts here who agreed to SMS. Only people who said yes to messages are sent to. Campaigns go to the admin for approval before sending.
             </div>
             <div class="d-flex gap-2 mt-3">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync" Disabled="@(string.IsNullOrWhiteSpace(_draft.Name) || string.IsNullOrWhiteSpace(_draft.Message))">Send for approval</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync" Disabled="@(_submitting || string.IsNullOrWhiteSpace(_draft.Name) || string.IsNullOrWhiteSpace(_draft.Message))">Send for approval</MudButton>
                 <MudButton Variant="Variant.Outlined" OnClick="() => _composing = false">Cancel</MudButton>
             </div>
         </div>
@@ -141,7 +141,7 @@
                 <MudTextField @bind-Value="_visitPurpose" Label="Who you want to meet" Margin="Margin.Dense" Variant="Variant.Outlined" />
                 <div class="d-flex gap-2 align-end">
                     <MudDatePicker @bind-Date="_visitDate" Label="Day" Margin="Margin.Dense" Variant="Variant.Outlined" />
-                    <MudButton Variant="Variant.Outlined" OnClick="AddVisitAsync" Disabled="@string.IsNullOrWhiteSpace(_visitPlace)">Plan visit</MudButton>
+                    <MudButton Variant="Variant.Outlined" OnClick="AddVisitAsync" Disabled="@(_savingVisit || string.IsNullOrWhiteSpace(_visitPlace))">Plan visit</MudButton>
                 </div>
             </div>
         }
@@ -160,12 +160,12 @@
     private List<RankVisit> _visits = [];
 
     private SmsCampaign _draft = new();
-    private DateTime? _sendDate = DateTime.Today.AddDays(1);
+    private DateTime? _sendDate = MalawiTime.Today.AddDays(1);
     private TimeSpan? _sendTime = new(8, 0, 0);
     private int? _audienceCount;
 
     private string? _visitPlace, _visitPurpose;
-    private DateTime? _visitDate = DateTime.Today.AddDays(1);
+    private DateTime? _visitDate = MalawiTime.Today.AddDays(1);
 
     private static readonly string[] SourceColours = ["#0A2253", "#1E3A78", "#7F95C4", "#A6D41C", "#C9D3E8", "#566079", "#DCE1EA"];
 
@@ -198,9 +198,14 @@
             .Select(g => new ConversionRow(g.Key.Label(), g.Count(), g.Count(x => x.Won), (int)Math.Round(100.0 * g.Count(x => x.Won) / g.Count())))
             .OrderByDescending(r => r.Percent).Take(4).ToList();
 
-        _campaigns = await db.SmsCampaigns.AsNoTracking().OrderByDescending(c => c.CreatedAt).Take(20).ToListAsync();
-        _smsSentMonth = _campaigns.Where(c => c.Status == CampaignStatus.Sent && c.SendAt >= monthStart).Sum(c => c.SentCount);
-        _waiting = _campaigns.Count(c => c.Status == CampaignStatus.WaitingApproval);
+        // Every campaign waiting for approval stays on the list, however many newer ones there are.
+        var waiting = await db.SmsCampaigns.AsNoTracking().Where(c => c.Status == CampaignStatus.WaitingApproval)
+            .OrderByDescending(c => c.CreatedAt).ToListAsync();
+        var recent = await db.SmsCampaigns.AsNoTracking().Where(c => c.Status != CampaignStatus.WaitingApproval)
+            .OrderByDescending(c => c.CreatedAt).Take(20).ToListAsync();
+        _campaigns = waiting.Concat(recent).ToList();
+        _waiting = waiting.Count;
+        _smsSentMonth = await db.SmsCampaigns.Where(c => c.Status == CampaignStatus.Sent && c.SendAt >= monthStart).SumAsync(c => c.SentCount);
 
         _visits = await db.RankVisits.AsNoTracking().OrderByDescending(v => v.Date).Take(8).ToListAsync();
     }
@@ -229,46 +234,69 @@
         CampaignStatus.Declined => "red",
         _ => "plain"
     };
+    private bool _submitting;
 
     private async Task SubmitAsync()
     {
-        if (!_canEdit) return;
-        var local = (_sendDate ?? DateTime.Today).Date + (_sendTime ?? TimeSpan.FromHours(8));
-        _draft.SendAt = DateTime.SpecifyKind(local, DateTimeKind.Local).ToUniversalTime();
-        _draft.Status = CampaignStatus.WaitingApproval;
-        _draft.CreatedByName = _byName;
-        _draft.SentCount = _audienceCount ?? 0;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        db.SmsCampaigns.Add(_draft);
-        await db.SaveChangesAsync();
-        Snackbar.Add("Sent to the admin for approval", Severity.Success);
-        _draft = new SmsCampaign();
-        _composing = false;
-        await LoadAsync();
+        if (_submitting) return;
+        _submitting = true;
+        try
+        {
+            if (!_canEdit) return;
+            var local = (_sendDate ?? MalawiTime.Today).Date + (_sendTime ?? TimeSpan.FromHours(8));
+            _draft.SendAt = MalawiTime.ToUtc(local);
+            _draft.Status = CampaignStatus.WaitingApproval;
+            _draft.CreatedByName = _byName;
+            _draft.SentCount = 0; // counted when the messages actually go out
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.SmsCampaigns.Add(_draft);
+            await db.SaveChangesAsync();
+            Snackbar.Add("Sent to the admin for approval", Severity.Success);
+            _draft = new SmsCampaign();
+            _composing = false;
+            await LoadAsync();
+        }
+        finally { _submitting = false; }
     }
+
+    private bool _deciding;
 
     private async Task DecideAsync(SmsCampaign c, bool approve)
     {
-        if (!_canApprove) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var row = await db.SmsCampaigns.FindAsync(c.Id);
-        if (row is null) return;
-        // Sending through Airtel and TNM is connected later; approved campaigns wait as "Scheduled".
-        row.Status = approve ? CampaignStatus.Scheduled : CampaignStatus.Declined;
-        row.ApprovedByName = _byName;
-        await db.SaveChangesAsync();
-        Snackbar.Add(approve ? "Approved and scheduled" : "Declined", approve ? Severity.Success : Severity.Info);
-        await LoadAsync();
+        if (_deciding) return;
+        _deciding = true;
+        try
+        {
+            if (!_canApprove) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var row = await db.SmsCampaigns.FindAsync(c.Id);
+            if (row is null) return;
+            // Sending through Airtel and TNM is connected later; approved campaigns wait as "Scheduled".
+            row.Status = approve ? CampaignStatus.Scheduled : CampaignStatus.Declined;
+            row.ApprovedByName = _byName;
+            await db.SaveChangesAsync();
+            Snackbar.Add(approve ? "Approved and scheduled" : "Declined", approve ? Severity.Success : Severity.Info);
+            await LoadAsync();
+        }
+        finally { _deciding = false; }
     }
+
+    private bool _savingVisit;
 
     private async Task AddVisitAsync()
     {
-        if (!_canEdit || string.IsNullOrWhiteSpace(_visitPlace)) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        db.RankVisits.Add(new RankVisit { Place = _visitPlace.Trim(), Purpose = _visitPurpose?.Trim() ?? "", Date = _visitDate ?? DateTime.Today, ByName = _byName });
-        await db.SaveChangesAsync();
-        _visitPlace = _visitPurpose = null;
-        await LoadAsync();
+        if (_savingVisit) return;
+        _savingVisit = true;
+        try
+        {
+            if (!_canEdit || string.IsNullOrWhiteSpace(_visitPlace)) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.RankVisits.Add(new RankVisit { Place = _visitPlace.Trim(), Purpose = _visitPurpose?.Trim() ?? "", Date = _visitDate ?? MalawiTime.Today, ByName = _byName });
+            await db.SaveChangesAsync();
+            _visitPlace = _visitPurpose = null;
+            await LoadAsync();
+        }
+        finally { _savingVisit = false; }
     }
 
     private async Task MarkVisitDoneAsync(RankVisit v)

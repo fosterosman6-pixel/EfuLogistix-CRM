@@ -75,7 +75,7 @@ else
                         <MudNumericField T="int?" @bind-Value="_minutes" Label="Minutes" Min="0" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:120px" />
                     }
                     <MudSpacer />
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveActivityAsync" Disabled="@string.IsNullOrWhiteSpace(_text)">Save</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveActivityAsync" Disabled="@(_savingNote || string.IsNullOrWhiteSpace(_text))">Save</MudButton>
                 </div>
             }
             @foreach (var a in _contact.Activities.OrderByDescending(a => a.At))
@@ -85,7 +85,7 @@ else
                     <div style="flex:1">
                         <div class="d-flex justify-space-between gap-2">
                             <b style="font-size:14px">@KindLabel(a.Kind)@(a.Minutes is > 0 ? $" · {a.Minutes} min" : "")</b>
-                            <span class="efu-muted">@a.At.ToLocalTime().ToString("d MMM, HH:mm") · @a.ByName</span>
+                            <span class="efu-muted">@a.At.ToMalawi().ToString("d MMM, HH:mm") · @a.ByName</span>
                         </div>
                         <div style="font-size:14px;white-space:pre-line">@a.Text</div>
                     </div>
@@ -104,7 +104,7 @@ else
                         <div>
                             <b style="font-size:14px">@r.Title</b>
                             <div style="font-size:13px;color:@(r.DueAt < DateTime.UtcNow ? "#B42318" : "#566079");font-weight:@(r.DueAt < DateTime.UtcNow ? 600 : 400)">
-                                @r.DueAt.ToLocalTime().ToString("ddd d MMM, HH:mm")@(r.DueAt < DateTime.UtcNow ? " · overdue" : "")
+                                @r.DueAt.ToMalawi().ToString("ddd d MMM, HH:mm")@(r.DueAt < DateTime.UtcNow ? " · overdue" : "")
                             </div>
                         </div>
                     </div>
@@ -116,7 +116,7 @@ else
                         <MudDatePicker @bind-Date="_reminderDate" Label="Day" Margin="Margin.Dense" Variant="Variant.Outlined" />
                         <MudTimePicker @bind-Time="_reminderTime" Label="Time" Margin="Margin.Dense" Variant="Variant.Outlined" />
                     </div>
-                    <MudButton Variant="Variant.Outlined" Class="mt-2" OnClick="AddReminderAsync" Disabled="@(string.IsNullOrWhiteSpace(_reminderTitle) || _reminderDate is null)">Add reminder</MudButton>
+                    <MudButton Variant="Variant.Outlined" Class="mt-2" OnClick="AddReminderAsync" Disabled="@(_savingReminder || string.IsNullOrWhiteSpace(_reminderTitle) || _reminderDate is null)">Add reminder</MudButton>
                 }
             </div>
 
@@ -131,7 +131,7 @@ else
                     if (!string.IsNullOrEmpty(_card.Details)) { <div><span class="efu-label">Notes</span><div>@_card.Details</div></div> }
                     if (_card.MonthlyValueMwk is not null) { <div><span class="efu-label">Monthly value</span><div>@Stages.Mwk(_card.MonthlyValueMwk)</div></div> }
                 }
-                <div><span class="efu-label">Added</span><div>@_contact.CreatedAt.ToLocalTime().ToString("d MMM yyyy")</div></div>
+                <div><span class="efu-label">Added</span><div>@_contact.CreatedAt.ToMalawi().ToString("d MMM yyyy")</div></div>
             </div>
         </div>
     </div>
@@ -148,7 +148,7 @@ else
     private string? _text;
     private int? _minutes;
     private string? _reminderTitle;
-    private DateTime? _reminderDate = DateTime.Today.AddDays(1);
+    private DateTime? _reminderDate = MalawiTime.Today.AddDays(1);
     private TimeSpan? _reminderTime = new(9, 0, 0);
 
     protected override async Task OnParametersSetAsync()
@@ -205,42 +205,60 @@ else
         ActivityKind.StageChange => "Stage",
         _ => "Note"
     };
+    private bool _savingNote;
 
     private async Task SaveActivityAsync()
     {
-        if (!_canEdit || string.IsNullOrWhiteSpace(_text)) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        db.Activities.Add(new Activity { ContactId = Id, Kind = _kind, Text = _text.Trim(), Minutes = _kind == ActivityKind.Call ? _minutes : null, ByName = _byName });
-        await db.SaveChangesAsync();
-        _text = null;
-        _minutes = null;
-        await LoadAsync();
+        if (_savingNote) return;
+        _savingNote = true;
+        try
+        {
+            if (!_canEdit || string.IsNullOrWhiteSpace(_text)) return;
+            var contactId = Id; // the page can move to another contact while this saves
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.Activities.Add(new Activity { ContactId = contactId, Kind = _kind, Text = _text.Trim(), Minutes = _kind == ActivityKind.Call ? _minutes : null, ByName = _byName });
+            await db.SaveChangesAsync();
+            _text = null;
+            _minutes = null;
+            await LoadAsync();
+        }
+        finally { _savingNote = false; }
     }
 
     private async Task MoveToAsync(int stage)
     {
         if (!_canEditPipeline || _card is null || _card.Stage == stage) return;
+        var cardId = _card.Id;
         await using var db = await DbFactory.CreateDbContextAsync();
-        var card = await db.PipelineCards.FirstAsync(c => c.Id == _card.Id);
+        var card = await db.PipelineCards.FirstAsync(c => c.Id == cardId);
         var from = Stages.Name(card.Pipeline, card.Stage);
         card.Stage = stage;
         card.StageChangedAt = DateTime.UtcNow;
         if (stage == Stages.Last(card.Pipeline) && card.WonAt is null) card.WonAt = DateTime.UtcNow;
-        db.Activities.Add(new Activity { ContactId = Id, Kind = ActivityKind.StageChange, Text = $"Moved from {from} to {Stages.Name(card.Pipeline, stage)}", ByName = _byName });
+        db.Activities.Add(new Activity { ContactId = card.ContactId, Kind = ActivityKind.StageChange, Text = $"Moved from {from} to {Stages.Name(card.Pipeline, stage)}", ByName = _byName });
         await db.SaveChangesAsync();
         Snackbar.Add($"Moved to {Stages.Name(card.Pipeline, stage)}", Severity.Success);
         await LoadAsync();
     }
 
+    private bool _savingReminder;
+
     private async Task AddReminderAsync()
     {
-        if (!_canEdit || string.IsNullOrWhiteSpace(_reminderTitle) || _reminderDate is null) return;
-        var local = _reminderDate.Value.Date + (_reminderTime ?? TimeSpan.FromHours(9));
-        await using var db = await DbFactory.CreateDbContextAsync();
-        db.Reminders.Add(new Reminder { ContactId = Id, Title = _reminderTitle.Trim(), DueAt = DateTime.SpecifyKind(local, DateTimeKind.Local).ToUniversalTime() });
-        await db.SaveChangesAsync();
-        _reminderTitle = null;
-        await LoadAsync();
+        if (_savingReminder) return;
+        _savingReminder = true;
+        try
+        {
+            if (!_canEdit || string.IsNullOrWhiteSpace(_reminderTitle) || _reminderDate is null) return;
+            var contactId = Id;
+            var local = _reminderDate.Value.Date + (_reminderTime ?? TimeSpan.FromHours(9));
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.Reminders.Add(new Reminder { ContactId = contactId, Title = _reminderTitle.Trim(), DueAt = MalawiTime.ToUtc(local) });
+            await db.SaveChangesAsync();
+            _reminderTitle = null;
+            await LoadAsync();
+        }
+        finally { _savingReminder = false; }
     }
 
     private async Task DoneAsync(Reminder r)

@@ -1,4 +1,4 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
 <MudThemeProvider Theme="EfuTheme.Theme" />
 <MudPopoverProvider />
@@ -14,7 +14,10 @@
             <Authorized>
                 <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" aria-label="Account">
                     <ActivatorContent>
-                        <MudAvatar Color="Color.Primary" Size="Size.Medium">@Initials(context.User.Identity?.Name)</MudAvatar>
+                        @* A real button, so the menu also opens with the keyboard (Tab, then Enter). *@
+                        <button type="button" class="efu-avatar-btn" aria-label="Account menu: my account and sign out">
+                            <MudAvatar Color="Color.Primary" Size="Size.Medium">@Initials(context.User.Identity?.Name)</MudAvatar>
+                        </button>
                     </ActivatorContent>
                     <ChildContent>
                         <MudMenuItem Href="Account/Manage" Icon="@Icons.Material.Filled.Person">My account</MudMenuItem>

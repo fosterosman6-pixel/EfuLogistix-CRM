@@ -34,7 +34,16 @@ public static class DbSeeder
         if (!string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(password) && !await db.Users.AnyAsync())
         {
             var users = sp.GetRequiredService<UserManager<ApplicationUser>>();
-            var adminRole = await db.StaffRoles.FirstAsync(r => r.IsAdmin);
+            // The admin role may have been renamed or removed by hand; make sure one exists.
+            var adminRole = await db.StaffRoles.FirstOrDefaultAsync(r => r.IsAdmin);
+            if (adminRole is null)
+            {
+                adminRole = StandardRoles().First(r => r.IsAdmin);
+                if (await db.StaffRoles.AnyAsync(r => r.Name == adminRole.Name)) adminRole.Name += " (restored)";
+                db.StaffRoles.Add(adminRole);
+                await db.SaveChangesAsync();
+                log.LogWarning("No admin role found; created {Role}", adminRole.Name);
+            }
             var admin = new ApplicationUser
             {
                 UserName = email,

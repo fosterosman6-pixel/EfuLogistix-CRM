@@ -39,7 +39,9 @@
         var phone = AppStatKeys.NormalizePhone(Phone);
         if (phone.Length < 9) { _rows = []; return; }
         await using var db = await DbFactory.CreateDbContextAsync();
-        _rows = await db.AppPeople.AsNoTracking().Where(p => p.Phone == phone).OrderBy(p => p.App).ToListAsync();
+        var rows = await db.AppPeople.AsNoTracking().Where(p => p.Phone == phone).OrderBy(p => p.App).ToListAsync();
+        // The page may have moved to another person while this loaded.
+        if (AppStatKeys.NormalizePhone(Phone) == phone) _rows = rows;
     }
 
     private static bool IsActive(AppPerson r) => r.LastActiveAt >= DateTime.UtcNow.AddDays(-30);
@@ -53,8 +55,8 @@
         var parts = new List<string>();
         if (r.App == ProductApp.EfuLogistix) parts.Add($"{r.Count} trips or bookings");
         else parts.Add($"{r.Count} Market sales");
-        if (r.LastActiveAt is not null) parts.Add($"last active {r.LastActiveAt.Value.ToLocalTime():d MMM}");
-        if (r.JoinedAt is not null) parts.Add($"since {r.JoinedAt.Value.ToLocalTime():MMM yyyy}");
+        if (r.LastActiveAt is not null) parts.Add($"last active {r.LastActiveAt.Value.ToMalawi():d MMM}");
+        if (r.JoinedAt is not null) parts.Add($"since {r.JoinedAt.Value.ToMalawi():MMM yyyy}");
         return string.Join(" · ", parts);
     }
 

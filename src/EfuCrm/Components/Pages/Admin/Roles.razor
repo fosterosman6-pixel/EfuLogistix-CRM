@@ -4,6 +4,7 @@
 @using Microsoft.AspNetCore.Identity
 @inject IDbContextFactory<ApplicationDbContext> DbFactory
 @inject UserManager<ApplicationUser> Users
+@inject IServiceScopeFactory ScopeFactory
 @inject PermissionService Permissions
 @inject ISnackbar Snackbar
 
@@ -162,7 +163,7 @@
             {
                 <div class="d-flex justify-space-between gap-3 py-2" style="border-bottom:1px solid #DCE1EA;font-size:14px">
                     <span><b>@l.ByName</b> @l.Text</span>
-                    <span class="efu-muted" style="white-space:nowrap">@l.At.ToLocalTime().ToString("d MMM, HH:mm")</span>
+                    <span class="efu-muted" style="white-space:nowrap">@l.At.ToMalawi().ToString("d MMM, HH:mm")</span>
                 </div>
             }
             @if (_log.Count == 0) { <div class="efu-muted">No changes yet.</div> }
@@ -237,26 +238,40 @@
         await Task.CompletedTask;
     }
 
+    private bool _busy;
+
+    /// <summary>Copies the matrix so a click on another role during a save can't change what is saved.</summary>
+    private static List<(string Key, AccessLevel Level, bool Approve)> Snapshot(Dictionary<string, AccessMatrix.Cell> m) =>
+        m.Select(x => (x.Key, x.Value.Level, x.Value.Approve)).ToList();
+
     private async Task SaveRoleAsync()
     {
-        if (_selected is null || _selected.IsAdmin) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var existing = await db.RolePermissions.Where(p => p.StaffRoleId == _selected.Id).ToListAsync();
-        db.RolePermissions.RemoveRange(existing);
-        foreach (var (key, cell) in _matrix.Where(m => m.Value.Level > AccessLevel.None))
+        if (_busy || _selected is null || _selected.IsAdmin) return;
+        _busy = true;
+        try
         {
-            var f = Features.Find(key);
-            db.RolePermissions.Add(new RolePermission
+            var roleId = _selected.Id;
+            var roleName = _selected.Name;
+            var cells = Snapshot(_matrix);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var existing = await db.RolePermissions.Where(p => p.StaffRoleId == roleId).ToListAsync();
+            db.RolePermissions.RemoveRange(existing);
+            foreach (var (key, level, approve) in cells.Where(c => c.Level > AccessLevel.None))
             {
-                StaffRoleId = _selected.Id, FeatureKey = key, Level = cell.Level, CanApprove = f?.HasApprove == true && cell.Approve
-            });
+                var f = Features.Find(key);
+                db.RolePermissions.Add(new RolePermission
+                {
+                    StaffRoleId = roleId, FeatureKey = key, Level = level, CanApprove = f?.HasApprove == true && approve
+                });
+            }
+            await LogAsync(db, $"changed access for {roleName}");
+            await db.SaveChangesAsync();
+            Permissions.Reset();
+            Snackbar.Add("Access saved. It applies from their next page.", Severity.Success);
+            await LoadAsync();
+            if (_selected?.Id == roleId) Select(_selected);
         }
-        await LogAsync(db, $"changed access for {_selected.Name}");
-        await db.SaveChangesAsync();
-        Permissions.Reset();
-        Snackbar.Add("Access saved. It applies from their next page.", Severity.Success);
-        await LoadAsync();
-        Select(_selected);
+        finally { _busy = false; }
     }
 
     private async Task AddRoleAsync()
@@ -276,23 +291,31 @@
 
     private async Task CopyRoleAsync()
     {
-        if (_selected is null) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var name = $"{_selected.Name} (copy)";
-        var n = 2;
-        while (await db.StaffRoles.AnyAsync(r => r.Name == name)) name = $"{_selected.Name} (copy {n++})";
-        var copy = new StaffRole
+        if (_busy || _selected is null) return;
+        _busy = true;
+        try
         {
-            Name = name,
-            Description = _selected.Description,
-            Permissions = _matrix.Where(m => m.Value.Level > AccessLevel.None)
-                .Select(m => new RolePermission { FeatureKey = m.Key, Level = m.Value.Level, CanApprove = m.Value.Approve }).ToList()
-        };
-        db.StaffRoles.Add(copy);
-        await LogAsync(db, $"copied {_selected.Name} to {name}");
-        await db.SaveChangesAsync();
-        await LoadAsync();
-        Select(_roles.First(r => r.Id == copy.Id));
+            var fromName = _selected.Name;
+            var description = _selected.Description;
+            var cells = Snapshot(_matrix);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var name = $"{fromName} (copy)";
+            var n = 2;
+            while (await db.StaffRoles.AnyAsync(r => r.Name == name)) name = $"{fromName} (copy {n++})";
+            var copy = new StaffRole
+            {
+                Name = name,
+                Description = description,
+                Permissions = cells.Where(c => c.Level > AccessLevel.None)
+                    .Select(c => new RolePermission { FeatureKey = c.Key, Level = c.Level, CanApprove = c.Approve }).ToList()
+            };
+            db.StaffRoles.Add(copy);
+            await LogAsync(db, $"copied {fromName} to {name}");
+            await db.SaveChangesAsync();
+            await LoadAsync();
+            Select(_roles.First(r => r.Id == copy.Id));
+        }
+        finally { _busy = false; }
     }
 
     private async Task ChangeRoleAsync(ApplicationUser person, int? roleId)
@@ -304,25 +327,48 @@
         var roleName = _roles.FirstOrDefault(r => r.Id == roleId)?.Name ?? "no role";
         await LogAsync(db, $"gave {person.FullName} the role {roleName}");
         await db.SaveChangesAsync();
+        Permissions.Reset();
         Snackbar.Add($"{person.FullName} is now {roleName}", Severity.Success);
         await LoadAsync();
     }
 
     private async Task SetActiveAsync(ApplicationUser person, bool active)
     {
-        if (person.Id == _me) return;
-        var u = await Users.FindByIdAsync(person.Id);
-        if (u is null) return;
-        u.IsActive = active;
-        await Users.UpdateAsync(u);
-        // Switched-off staff are locked out until switched on again.
-        await Users.SetLockoutEnabledAsync(u, true);
-        await Users.SetLockoutEndDateAsync(u, active ? null : DateTimeOffset.MaxValue);
-        await Users.UpdateSecurityStampAsync(u);
-        await using var db = await DbFactory.CreateDbContextAsync();
-        await LogAsync(db, $"{(active ? "switched on" : "switched off")} {person.FullName}");
-        await db.SaveChangesAsync();
-        await LoadAsync();
+        if (_busy || person.Id == _me) return;
+        _busy = true;
+        try
+        {
+            // A fresh scope loads the person anew, so an old copy can't write back a role changed since.
+            using var scope = ScopeFactory.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var u = await users.FindByIdAsync(person.Id);
+            if (u is null) return;
+            u.IsActive = active;
+            // Switched-off staff are locked out until switched on again; every step must succeed.
+            var steps = new Func<Task<IdentityResult>>[]
+            {
+                () => users.UpdateAsync(u),
+                () => users.SetLockoutEnabledAsync(u, true),
+                () => users.SetLockoutEndDateAsync(u, active ? null : DateTimeOffset.MaxValue),
+                () => users.UpdateSecurityStampAsync(u),
+            };
+            foreach (var step in steps)
+            {
+                var r = await step();
+                if (!r.Succeeded)
+                {
+                    Snackbar.Add($"Could not finish {(active ? "switching on" : "switching off")} {person.FullName}. Someone changed the account at the same time; try again.", Severity.Error);
+                    await LoadAsync();
+                    return;
+                }
+            }
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await LogAsync(db, $"{(active ? "switched on" : "switched off")} {person.FullName}");
+            await db.SaveChangesAsync();
+            Permissions.Reset();
+            await LoadAsync();
+        }
+        finally { _busy = false; }
     }
 
     private async Task InviteAsync()
@@ -374,23 +420,32 @@
 
     private async Task SaveOverridesAsync()
     {
-        if (_overrideFor is null) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var existing = await db.UserPermissionOverrides.Where(o => o.UserId == _overrideFor.Id).ToListAsync();
-        db.UserPermissionOverrides.RemoveRange(existing);
-        var added = new List<string>();
-        foreach (var (key, cell) in _overrideMatrix.Where(m => m.Value.Level > AccessLevel.None || m.Value.Approve))
+        if (_busy || _overrideFor is null) return;
+        _busy = true;
+        try
         {
-            db.UserPermissionOverrides.Add(new UserPermissionOverride { UserId = _overrideFor.Id, FeatureKey = key, Level = cell.Level, CanApprove = cell.Approve });
-            added.Add($"{Features.Find(key)?.Name}: {LevelName(cell.Level)}");
+            var person = _overrideFor;
+            var personId = person.Id;
+            var personName = person.FullName;
+            var cells = Snapshot(_overrideMatrix);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var existing = await db.UserPermissionOverrides.Where(o => o.UserId == personId).ToListAsync();
+            db.UserPermissionOverrides.RemoveRange(existing);
+            var added = new List<string>();
+            foreach (var (key, level, approve) in cells.Where(c => c.Level > AccessLevel.None || c.Approve))
+            {
+                db.UserPermissionOverrides.Add(new UserPermissionOverride { UserId = personId, FeatureKey = key, Level = level, CanApprove = approve });
+                added.Add($"{Features.Find(key)?.Name}: {LevelName(level)}");
+            }
+            await LogAsync(db, added.Count == 0
+                ? $"removed extra access from {personName}"
+                : $"gave {personName} extra access ({string.Join(", ", added)})");
+            await db.SaveChangesAsync();
+            Permissions.Reset();
+            Snackbar.Add("Extra access saved", Severity.Success);
+            if (ReferenceEquals(_overrideFor, person)) _overrideFor = null;
+            await LoadAsync();
         }
-        await LogAsync(db, added.Count == 0
-            ? $"removed extra access from {_overrideFor.FullName}"
-            : $"gave {_overrideFor.FullName} extra access ({string.Join(", ", added)})");
-        await db.SaveChangesAsync();
-        Permissions.Reset();
-        Snackbar.Add("Extra access saved", Severity.Success);
-        _overrideFor = null;
-        await LoadAsync();
+        finally { _busy = false; }
     }
 }

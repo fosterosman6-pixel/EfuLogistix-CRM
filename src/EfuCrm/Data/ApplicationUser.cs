@@ -5,6 +5,7 @@ namespace EfuCrm.Data;
 /// <summary>A staff member who signs in to the back office.</summary>
 public class ApplicationUser : IdentityUser
 {
+    [PersonalData]
     public string FullName { get; set; } = "";
 
     public int? StaffRoleId { get; set; }

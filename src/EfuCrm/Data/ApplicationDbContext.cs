@@ -59,6 +59,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             e.HasIndex(c => new { c.Pipeline, c.Stage });
             e.HasOne(c => c.Contact).WithMany(c => c.Cards).HasForeignKey(c => c.ContactId).OnDelete(DeleteBehavior.Cascade);
         });
+        // One target per route and vehicle type, even when two people save at once.
+        b.Entity<RouteNeed>().HasIndex(n => new { n.Route, n.VehicleType }).IsUnique();
         b.Entity<Activity>().HasOne(a => a.Contact).WithMany(c => c.Activities).HasForeignKey(a => a.ContactId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Reminder>(e =>
         {

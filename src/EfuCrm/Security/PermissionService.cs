@@ -34,15 +34,32 @@ public sealed class EffectiveAccess
 }
 
 /// <summary>
-/// Loads access for the current person once per connection. Call <see cref="Reset"/> after the admin
-/// changes roles so the menu updates straight away.
+/// Counts access changes for the whole app. When the admin changes a role, a person's role, extra access
+/// or switches someone off, the number goes up and every open connection reloads its access.
+/// </summary>
+public sealed class AccessVersion
+{
+    private long _value;
+    public long Value => Interlocked.Read(ref _value);
+    public void Bump() => Interlocked.Increment(ref _value);
+}
+
+/// <summary>
+/// Loads access for the current person and keeps it briefly. The copy is thrown away when any access changes
+/// (see <see cref="AccessVersion"/>), and after <see cref="MaxAge"/> in any case, so a change made on another
+/// server also applies within that time.
 /// </summary>
 public sealed class PermissionService(
     IDbContextFactory<ApplicationDbContext> dbFactory,
-    AuthenticationStateProvider authState)
+    AuthenticationStateProvider authState,
+    AccessVersion version)
 {
+    public static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(30);
+
     private EffectiveAccess? _current;
     private string? _currentFor;
+    private long _loadedVersion;
+    private DateTime _loadedAt;
 
     public async Task<EffectiveAccess> CurrentAsync()
     {
@@ -54,7 +71,9 @@ public sealed class PermissionService(
     {
         var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrEmpty(userId)) return EffectiveAccess.Nobody;
-        if (_current is not null && _currentFor == userId) return _current;
+        var v = version.Value;
+        if (_current is not null && _currentFor == userId && _loadedVersion == v && DateTime.UtcNow - _loadedAt < MaxAge)
+            return _current;
 
         await using var db = await dbFactory.CreateDbContextAsync();
         var u = await db.Users.AsNoTracking()
@@ -78,12 +97,16 @@ public sealed class PermissionService(
         var name = string.IsNullOrWhiteSpace(u.FullName) ? u.Email ?? "Staff" : u.FullName;
         _current = new EffectiveAccess(u.Id, name, u.StaffRole?.IsAdmin == true, map);
         _currentFor = userId;
+        _loadedVersion = v;
+        _loadedAt = DateTime.UtcNow;
         return _current;
     }
 
+    /// <summary>Call after any access change: every open connection reloads before its next check.</summary>
     public void Reset()
     {
         _current = null;
         _currentFor = null;
+        version.Bump();
     }
 }

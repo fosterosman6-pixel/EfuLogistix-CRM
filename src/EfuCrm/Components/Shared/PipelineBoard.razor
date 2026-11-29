@@ -106,7 +106,7 @@
             <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.Details" Label="@DetailsLabel" Variant="Variant.Outlined" /></MudItem>
         </MudGrid>
         <div class="d-flex gap-2 mt-3">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="@string.IsNullOrWhiteSpace(_new.Name)">Save</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_new.Name))">Save</MudButton>
             <MudButton Variant="Variant.Outlined" OnClick="() => _adding = false">Cancel</MudButton>
         </div>
     </div>
@@ -169,13 +169,18 @@
         if (_stages.Count > 0 && _loadedSegment != Segment) await LoadAsync();
     }
 
+    private int _loadVersion;
+
     private async Task LoadAsync()
     {
+        var version = ++_loadVersion;
         _loadedSegment = Segment;
         await using var db = await DbFactory.CreateDbContextAsync();
         var q = db.PipelineCards.Include(c => c.Contact).Where(c => c.Pipeline == Pipeline);
         if (Segment is not null) q = q.Where(c => c.Segment == Segment);
-        _cards = await q.OrderByDescending(c => c.StageChangedAt).ToListAsync();
+        var cards = await q.OrderByDescending(c => c.StageChangedAt).ToListAsync();
+        if (version != _loadVersion) return; // a newer load started; keep its result
+        _cards = cards;
         _container?.Refresh();
     }
 
@@ -205,38 +210,47 @@
         await OnChanged.InvokeAsync();
     }
 
+    private bool _saving;
+
+
     private async Task AddAsync()
     {
-        if (!_canEdit || string.IsNullOrWhiteSpace(_new.Name)) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        var contact = new Contact
+        if (_saving) return;
+        _saving = true;
+        try
         {
-            Name = _new.Name.Trim(),
-            Phone = _new.Phone,
-            WhatsApp = _new.Phone,
-            Type = Pipeline == Pipeline.BusinessClient ? ContactType.Company : ContactType.Person,
-            Source = _new.Source,
-            Place = "Mangochi"
-        };
-        contact.Cards.Add(new PipelineCard
-        {
-            Pipeline = Pipeline,
-            Stage = 0,
-            VehicleType = _new.VehicleType,
-            VehicleCount = Math.Max(1, _new.VehicleCount),
-            Route = _new.Route,
-            Details = _new.Details,
-            Segment = Pipeline == Pipeline.BusinessClient ? _new.Segment : null,
-            MonthlyValueMwk = _new.MonthlyValue,
-            Summary = Pipeline == Pipeline.BusinessClient ? _new.Details : null
-        });
-        db.Contacts.Add(contact);
-        await db.SaveChangesAsync();
+            if (!_canEdit || string.IsNullOrWhiteSpace(_new.Name)) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var contact = new Contact
+            {
+                Name = _new.Name.Trim(),
+                Phone = _new.Phone,
+                WhatsApp = _new.Phone,
+                Type = Pipeline == Pipeline.BusinessClient ? ContactType.Company : ContactType.Person,
+                Source = _new.Source,
+                Place = "Mangochi"
+            };
+            contact.Cards.Add(new PipelineCard
+            {
+                Pipeline = Pipeline,
+                Stage = 0,
+                VehicleType = _new.VehicleType,
+                VehicleCount = Math.Max(1, _new.VehicleCount),
+                Route = _new.Route,
+                Details = _new.Details,
+                Segment = Pipeline == Pipeline.BusinessClient ? _new.Segment : null,
+                MonthlyValueMwk = _new.MonthlyValue,
+                Summary = Pipeline == Pipeline.BusinessClient ? _new.Details : null
+            });
+            db.Contacts.Add(contact);
+            await db.SaveChangesAsync();
 
-        Snackbar.Add($"{contact.Name} added", Severity.Success);
-        _new = new NewCard();
-        _adding = false;
-        await LoadAsync();
-        await OnChanged.InvokeAsync();
+            Snackbar.Add($"{contact.Name} added", Severity.Success);
+            _new = new NewCard();
+            _adding = false;
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+        finally { _saving = false; }
     }
 }

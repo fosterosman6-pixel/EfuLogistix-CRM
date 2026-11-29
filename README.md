@@ -26,9 +26,8 @@ A switched-off feature disappears from that person's menu. Extra access for one 
 ## Run on your computer
 
 ```bash
-dotnet tool install --global dotnet-ef        # once
 cd src/EfuCrm
-dotnet ef migrations add Initial -o Data/Migrations   # once, creates the database tables
+# The database tables come from the committed migrations; the app applies them when it starts.
 dotnet user-secrets set "Seed:AdminEmail" "you@example.com"
 dotnet user-secrets set "Seed:AdminPassword" "<a strong password>"
 dotnet run
@@ -70,6 +69,7 @@ Each app gets one small, key-protected endpoint (files in `integrations/`):
 **EfuLogistix (Supabase)**
 1. Already in the EfuLogistix repo as `supabase/schema_v206_erp_summary.sql` (branch erp-read-endpoints),
    test it with `test_erp_summary.sql` on a scratch database, then run it in the Supabase SQL editor.
+   Then run `schema_v207_erp_people_pages.sql` too: the back office reads people in pages of 1,000 and sees message-consent changes.
 2. Pick a long random key and store its hash (the `insert into public.erp_access ...` line at the top of the file).
 3. In Azure App Service → Environment variables:
    `Apps__EfuLogistix__SummaryUrl` = `https://<project>.supabase.co/rest/v1/rpc/erp_summary`,
@@ -82,7 +82,7 @@ Each app gets one small, key-protected endpoint (files in `integrations/`):
 2. `firebase functions:secrets:set ERP_READ_KEY` (a different long random key), then deploy the functions.
 3. In Azure: `Apps__EfuChat__SummaryUrl` and `Apps__EfuChat__PeopleUrl` = the two function URLs,
    `Apps__EfuChat__ErpKey` = the key from step 2.
-4. EfuChat needs a "Messages from EfuLogistix and Technologies" switch saved as `settings.companyMessages`
+4. EfuChat needs a "Messages from EfuLogistix and Technologies" switch saved as `settings.companyMessages`, with the time of the change in `settings.companyMessagesAt`
    in `users/{uid}/private/account`; until then its opt-in count stays 0.
 
 People are matched to CRM contacts by phone number (local form, e.g. 0991234567).

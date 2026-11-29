@@ -58,7 +58,7 @@
             <MudItem xs="12"><MudTextField @bind-Value="_editing.Notes" Label="Notes" Lines="2" Variant="Variant.Outlined" /></MudItem>
         </MudGrid>
         <div class="d-flex gap-2 mt-3">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@string.IsNullOrWhiteSpace(_editing.Name)">Save</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_editing.Name))">Save</MudButton>
             <MudButton Variant="Variant.Outlined" OnClick="() => _editing = null">Cancel</MudButton>
         </div>
     </div>
@@ -119,15 +119,23 @@
         };
     }
 
+    private bool _saving;
+
     private async Task SaveAsync()
     {
-        if (!_canEdit || _editing is null || string.IsNullOrWhiteSpace(_editing.Name)) return;
-        await using var db = await DbFactory.CreateDbContextAsync();
-        if (_editing.Id == 0) db.FunderPrograms.Add(_editing);
-        else db.FunderPrograms.Update(_editing);
-        await db.SaveChangesAsync();
-        Snackbar.Add("Saved", Severity.Success);
-        _editing = null;
-        await LoadAsync();
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            if (!_canEdit || _editing is null || string.IsNullOrWhiteSpace(_editing.Name)) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (_editing.Id == 0) db.FunderPrograms.Add(_editing);
+            else db.FunderPrograms.Update(_editing);
+            await db.SaveChangesAsync();
+            Snackbar.Add("Saved", Severity.Success);
+            _editing = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
     }
 }

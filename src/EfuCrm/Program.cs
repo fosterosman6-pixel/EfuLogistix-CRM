@@ -33,6 +33,7 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, FeaturePolicyProvider>();
 builder.Services.AddScoped<IAuthorizationHandler, FeatureHandler>();
+builder.Services.AddSingleton<AccessVersion>();
 builder.Services.AddScoped<PermissionService>();
 
 // Azure SQL. In Azure App Service, set the "DefaultConnection" connection string.
@@ -54,7 +55,6 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddSignInManager()
     .AddDefaultTokenProviders();
 
-builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
 
 // Read EfuLogistix and EfuChat every hour (read-only). Settings: Apps__EfuLogistix__*, Apps__EfuChat__*.
 builder.Services.Configure<AppsOptions>(builder.Configuration.GetSection("Apps"));

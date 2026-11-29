@@ -91,6 +91,7 @@ public static class AppStatKeys
     public static string NormalizePhone(string? phone)
     {
         var d = new string((phone ?? "").Where(char.IsDigit).ToArray());
+        if (d.StartsWith("00")) d = d[2..]; // 00265… is the same as +265…
         if (d.StartsWith("265") && d.Length == 12) return "0" + d[3..];
         if (d.Length == 9) return "0" + d;
         return d;
