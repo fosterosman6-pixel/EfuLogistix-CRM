@@ -4,6 +4,7 @@
 @using Microsoft.Extensions.Options
 @inject IDbContextFactory<ApplicationDbContext> DbFactory
 @inject IOptionsMonitor<AppsOptions> AppsConfig
+@inject EfuCrm.Integrations.AppSyncService Sync
 
 <PageHeader Title="Apps" Subtitle="EfuLogistix and EfuChat at a glance. Read every hour; the apps keep working if this page is down." />
 
@@ -48,6 +49,27 @@
 
             <div>
                 <div class="efu-label mb-1">Needs attention</div>
+                @if (panel.ErrorText is not null)
+                {
+                    var help = EfuCrm.Integrations.AppErrorHelp.Explain(panel.App, panel.ErrorText);
+                    <div class="d-flex gap-3 py-2" style="border-bottom:1px solid #DCE1EA">
+                        <span class="efu-dot mt-2" style="background:#B42318;flex:0 0 10px"></span>
+                        <div style="flex:1">
+                            <b style="font-size:16px">@panel.App could not be read</b>
+                            @if (panel.LastTry is not null) { <Pill Kind="red">Last tried @panel.LastTry</Pill> }
+                            <div class="efu-muted">The office dashboard could not get @panel.App numbers. @panel.App itself is not affected.</div>
+                            <div style="background:#F3F5F9;border-radius:12px;padding:12px;margin-top:10px">
+                                <div class="efu-label">What it means</div>@help.Meaning
+                            </div>
+                            <div style="background:#F3F5F9;border-radius:12px;padding:12px;margin-top:8px">
+                                <div class="efu-label">What to do</div>
+                                <ol style="margin:4px 0 0 18px;padding:0">@foreach (var step in help.Steps) { <li>@step</li> }</ol>
+                            </div>
+                            <div class="efu-muted" style="font-family:monospace;font-size:12px;margin-top:8px">Technical detail: @panel.ErrorText</div>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-2" Disabled="_checking" OnClick="() => CheckAgain(panel.App)">@(_checking ? "Checking…" : "Check again")</MudButton>
+                        </div>
+                    </div>
+                }
                 @foreach (var a in panel.Alerts)
                 {
                     <div class="d-flex gap-3 py-2" style="border-bottom:1px solid #DCE1EA">
@@ -78,10 +100,22 @@
         public string StatusKind { get; init; } = "plain";
         /// <summary>Why the last read failed (hover over the red tag). Never holds a key.</summary>
         public string? StatusHint { get; init; }
+        public string? ErrorText { get; init; }
+        public string? LastTry { get; init; }
         public string? AdminUrl { get; init; }
         public List<AppTile> Tiles { get; } = [];
         public List<ChartSeries> Series { get; } = [];
         public List<AppAlert> Alerts { get; } = [];
+    }
+
+    private bool _checking;
+
+    private async Task CheckAgain(ProductApp app)
+    {
+        _checking = true;
+        try { await Sync.SyncAsync(app, CancellationToken.None); }
+        finally { _checking = false; }
+        await OnInitializedAsync();
     }
 
     private readonly ChartOptions _lineOptions = new() { ChartPalette = ["#1E3A78", "#7DA80F"], YAxisTicks = 4 };
@@ -118,7 +152,7 @@
             {
                 App = app,
                 Subtitle = app == ProductApp.EfuLogistix ? "Fleet app · passengers, drivers, owners" : "Chat, feed, reels and Market",
-                Configured = cfg.IsConfigured, StatusText = text, StatusKind = kind, StatusHint = kind == "red" ? st?.LastError : null, AdminUrl = cfg.AdminUrl
+                Configured = cfg.IsConfigured, StatusText = text, StatusKind = kind, StatusHint = kind == "red" ? st?.LastError : null, ErrorText = cfg.IsConfigured && cfg.InsecureAddress() is null ? st?.LastError : null, LastTry = st?.LastTryAt?.ToMalawi().ToString("HH:mm"), AdminUrl = cfg.AdminUrl
             };
 
             if (app == ProductApp.EfuLogistix)
