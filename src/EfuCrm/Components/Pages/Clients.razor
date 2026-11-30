@@ -1,0 +1,58 @@
+@page "/clients"
+@attribute [Feature(Features.Clients)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+
+<PageHeader Title="Business clients" Subtitle="Parcels, car hire, monthly accounts and technology-branch clients" />
+
+<div class="d-flex flex-wrap gap-2 mb-4">
+    <MudButton Variant="@(_segment is null ? Variant.Filled : Variant.Outlined)" Color="@(_segment is null ? Color.Primary : Color.Default)" OnClick="() => SetSegment(null)">All @_counts.Values.Sum()</MudButton>
+    @foreach (var s in Enum.GetValues<ClientSegment>())
+    {
+        var seg = s;
+        <MudButton Variant="@(_segment == seg ? Variant.Filled : Variant.Outlined)" Color="@(_segment == seg ? Color.Primary : Color.Default)" OnClick="() => SetSegment(seg)">
+            @seg.Label() @_counts.GetValueOrDefault(seg)
+        </MudButton>
+    }
+</div>
+
+<div class="d-flex flex-wrap gap-4 mb-4">
+    <StatCard Icon="@Icons.Material.Filled.Payments" Value="@Stages.Mwk(_openValue)" Label="Open value" Hint="per month if all are won" />
+    <StatCard Icon="@Icons.Material.Filled.EmojiEvents" Value="@_wonMonth.ToString()" Label="Won this month" Hint="@($"{Stages.Mwk(_wonMonthValue)} per month")" ValueColour="#4D7300" />
+    <StatCard Icon="@Icons.Material.Filled.HourglassTop" Value="@_proposals.ToString()" Label="Proposals waiting" Hint="@(_oldestProposalDays is null ? "none waiting" : $"oldest sent {_oldestProposalDays} days ago")" ValueColour="#9A5B00" />
+</div>
+
+<PipelineBoard Pipeline="Pipeline.BusinessClient" FeatureKey="@Features.Clients" Segment="_segment" OnChanged="LoadStatsAsync" />
+
+@code {
+    private ClientSegment? _segment;
+    private Dictionary<ClientSegment, int> _counts = new();
+    private decimal _openValue, _wonMonthValue;
+    private int _wonMonth, _proposals;
+    private int? _oldestProposalDays;
+
+    protected override Task OnInitializedAsync() => LoadStatsAsync();
+
+    private async Task SetSegment(ClientSegment? s)
+    {
+        _segment = s;
+        await LoadStatsAsync();
+    }
+
+    private async Task LoadStatsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var all = await db.PipelineCards.AsNoTracking().Where(c => c.Pipeline == Pipeline.BusinessClient).ToListAsync();
+        _counts = all.Where(c => c.Segment != null).GroupBy(c => c.Segment!.Value).ToDictionary(g => g.Key, g => g.Count());
+
+        var cards = _segment is null ? all : all.Where(c => c.Segment == _segment).ToList();
+        var won = Stages.Last(Pipeline.BusinessClient);
+        var monthStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        _openValue = cards.Where(c => c.Stage < won).Sum(c => c.MonthlyValueMwk ?? 0);
+        var wonMonth = cards.Where(c => c.WonAt >= monthStart).ToList();
+        _wonMonth = wonMonth.Count;
+        _wonMonthValue = wonMonth.Sum(c => c.MonthlyValueMwk ?? 0);
+        var proposals = cards.Where(c => c.Stage == 1).ToList();
+        _proposals = proposals.Count;
+        _oldestProposalDays = proposals.Count == 0 ? null : (int)(DateTime.UtcNow - proposals.Min(c => c.StageChangedAt)).TotalDays;
+    }
+}

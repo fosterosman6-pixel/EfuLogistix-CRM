@@ -1,0 +1,20 @@
+<div class="efu-card d-flex gap-3 align-center" style="flex:1 1 220px">
+    <div class="efu-stat-icon"><MudIcon Icon="@Icon" /></div>
+    <div style="min-width:0">
+        <div class="efu-stat-value" style="color:@ValueColour">@Value</div>
+        <div style="font-weight:600;font-size:14px">@Label</div>
+        @if (!string.IsNullOrEmpty(Hint))
+        {
+            <div class="efu-muted">@Hint</div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Icon { get; set; } = Icons.Material.Filled.Insights;
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string? Hint { get; set; }
+    /// <summary>Use "#9A5B00" for things that need attention, "#4D7300" for good news.</summary>
+    [Parameter] public string ValueColour { get; set; } = "#0F1B38";
+}

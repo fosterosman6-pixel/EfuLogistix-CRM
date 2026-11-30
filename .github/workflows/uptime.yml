@@ -1,0 +1,28 @@
+# Monitoring (pre-deploy check step 09): every 15 minutes, check the live CRM answers.
+# A failed run means the site is down or very slow; GitHub emails the repo owner about failed runs.
+name: Uptime check
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Sign-in page answers within 30 seconds
+        run: |
+          url="https://efulogistix-crm.azurewebsites.net/Account/Login"
+          for try in 1 2 3; do
+            code=$(curl -s -o /dev/null -m 30 -w "%{http_code}" "$url" || echo 000)
+            echo "Try $try: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "::error::The CRM did not answer (HTTP $code) at $url"
+          exit 1

@@ -1,0 +1,70 @@
+@inherits LayoutComponentBase
+
+<MudThemeProvider Theme="EfuTheme.Theme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="0" Dense="false" Class="efu-appbar">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                       OnClick="() => _drawerOpen = !_drawerOpen" aria-label="Open menu" Class="d-md-none" />
+        <MudSpacer />
+        <AuthorizeView>
+            <Authorized>
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" aria-label="Account">
+                    <ActivatorContent>
+                        @* A real button, so the menu also opens with the keyboard (Tab, then Enter). *@
+                        <button type="button" class="efu-avatar-btn" aria-label="Account menu: my account and sign out">
+                            <MudAvatar Color="Color.Primary" Size="Size.Medium">@Initials(context.User.Identity?.Name)</MudAvatar>
+                        </button>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <MudMenuItem Href="Account/Manage" Icon="@Icons.Material.Filled.Person">My account</MudMenuItem>
+                        <form action="Account/Logout" method="post">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="ReturnUrl" value="" />
+                            <button type="submit" class="efu-logout">Sign out</button>
+                        </form>
+                    </ChildContent>
+                </MudMenu>
+            </Authorized>
+        </AuthorizeView>
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md"
+               ClipMode="DrawerClipMode.Never" Elevation="0" Class="efu-drawer">
+        <div class="efu-brand">
+            <img src="img/efulogistix-mark-white.svg" alt="EfuLogistix logo" width="44" height="40" />
+            <div>
+                <div class="efu-brand-name">EfuLogistix</div>
+                <div class="efu-brand-sub">and Technologies · CRM</div>
+            </div>
+        </div>
+        <NavMenu />
+    </MudDrawer>
+
+    <MudMainContent>
+        <div class="efu-page">
+            @Body
+        </div>
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui">
+    Something went wrong.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">Close</a>
+</div>
+
+@code {
+    private bool _drawerOpen = true;
+
+    private static string Initials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "?";
+        var at = name.IndexOf('@');
+        var n = at > 0 ? name[..at] : name;
+        return n[..1].ToUpperInvariant();
+    }
+}

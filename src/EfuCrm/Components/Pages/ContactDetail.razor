@@ -1,0 +1,288 @@
+@page "/contacts/{Id:int}"
+@attribute [Feature(Features.Contacts)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject ISnackbar Snackbar
+
+@if (_contact is null)
+{
+    <PageHeader Title="Contact not found" />
+    <MudLink Href="contacts">Back to contacts</MudLink>
+}
+else
+{
+    <PageTitle>@_contact.Name · EfuLogistix CRM</PageTitle>
+    <MudLink Href="contacts" Class="efu-muted" Style="font-weight:600">← Contacts</MudLink>
+
+    <div class="efu-card d-flex flex-wrap gap-4 align-center mt-2 mb-4">
+        <MudAvatar Color="Color.Primary" Style="width:64px;height:64px;font-size:22px;font-weight:800">@Initials(_contact.Name)</MudAvatar>
+        <div style="flex:1 1 240px">
+            <h1 class="efu-h1" style="font-size:22px">@_contact.Name</h1>
+            <div class="efu-muted">@Subtitle()</div>
+            <div class="d-flex flex-wrap gap-1 mt-2">
+                @if (_card is not null) { <Pill Kind="@Pill.ForStage(_card.Pipeline, _card.Stage)">@Stages.Name(_card.Pipeline, _card.Stage)</Pill> }
+                <Pill>Source: @_contact.Source.Label()</Pill>
+                <Pill>@_contact.Language</Pill>
+                @if (_contact.SmsConsent) { <Pill Kind="lime">Yes to SMS</Pill> }
+            </div>
+        </div>
+        @if (!string.IsNullOrEmpty(_contact.WhatsApp))
+        {
+            <MudButton Variant="Variant.Outlined" Href="@WhatsAppLink()" Target="_blank" StartIcon="@Icons.Material.Filled.Chat">WhatsApp</MudButton>
+        }
+        @if (!string.IsNullOrEmpty(_contact.Phone))
+        {
+            <MudButton Variant="Variant.Outlined" Href="@($"tel:{_contact.Phone}")" StartIcon="@Icons.Material.Filled.Phone">Call</MudButton>
+        }
+    </div>
+
+    @if (_seesApps)
+    {
+        <AcrossApps Phone="@_contact.Phone" SmsConsent="_contact.SmsConsent" />
+    }
+
+    @if (_card is not null)
+    {
+        var stages = Stages.For(_card.Pipeline);
+        <div class="efu-card d-flex flex-wrap gap-2 mb-4">
+            @for (var i = 0; i < stages.Count; i++)
+            {
+                var s = i;
+                var btnStyle = s < _card.Stage ? "background:#0A2253;color:#fff" : s == _card.Stage ? "background:#A6D41C;color:#0A2253" : "background:#F3F5F9;color:#566079";
+                <button type="button" disabled="@(!_canEditPipeline)" @onclick="() => MoveToAsync(s)"
+                        style="flex:1 1 120px;padding:10px;border-radius:8px;border:0;font:700 13px 'Open Sans',sans-serif;cursor:@(_canEditPipeline ? "pointer" : "default");@btnStyle">
+                    @stages[s]
+                </button>
+            }
+        </div>
+    }
+
+    <div class="d-flex flex-wrap gap-4 align-start">
+        <div class="efu-card" style="flex:2 1 460px">
+            @if (_canEdit)
+            {
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    @foreach (var k in new[] { ActivityKind.Note, ActivityKind.Call, ActivityKind.WhatsApp, ActivityKind.Visit })
+                    {
+                        var kind = k;
+                        <MudButton Size="Size.Small" Variant="@(_kind == kind ? Variant.Filled : Variant.Outlined)" Color="@(_kind == kind ? Color.Primary : Color.Default)" OnClick="() => _kind = kind">@KindLabel(kind)</MudButton>
+                    }
+                </div>
+                <MudTextField @bind-Value="_text" Label="@($"{KindLabel(_kind)}: what was said, what happens next")" Lines="3" Variant="Variant.Outlined" />
+                <div class="d-flex flex-wrap gap-2 align-center mt-2 mb-3">
+                    @if (_kind == ActivityKind.Call)
+                    {
+                        <MudNumericField T="int?" @bind-Value="_minutes" Label="Minutes" Min="0" Margin="Margin.Dense" Variant="Variant.Outlined" Style="max-width:120px" />
+                    }
+                    <MudSpacer />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveActivityAsync" Disabled="@(_savingNote || string.IsNullOrWhiteSpace(_text))">Save</MudButton>
+                </div>
+            }
+            @foreach (var a in _contact.Activities.OrderByDescending(a => a.At))
+            {
+                <div class="d-flex gap-3 py-3" style="border-bottom:1px solid #DCE1EA">
+                    <span class="efu-dot mt-2" style="background:@(a.Kind == ActivityKind.StageChange ? "#A6D41C" : "#1E3A78");flex:0 0 10px"></span>
+                    <div style="flex:1">
+                        <div class="d-flex justify-space-between gap-2">
+                            <b style="font-size:14px">@KindLabel(a.Kind)@(a.Minutes is > 0 ? $" · {a.Minutes} min" : "")</b>
+                            <span class="efu-muted">@a.At.ToMalawi().ToString("d MMM, HH:mm") · @a.ByName</span>
+                        </div>
+                        <div style="font-size:14px;white-space:pre-line">@a.Text</div>
+                    </div>
+                </div>
+            }
+            @if (_contact.Activities.Count == 0) { <div class="efu-muted">No notes or calls yet.</div> }
+        </div>
+
+        <div class="d-flex flex-column gap-4" style="flex:1 1 280px">
+            <div class="efu-card">
+                <h2 class="efu-h2 mb-2">Reminders</h2>
+                @foreach (var r in _contact.Reminders.Where(r => !r.Done).OrderBy(r => r.DueAt))
+                {
+                    <div class="d-flex gap-2 align-start py-2" style="border-bottom:1px solid #DCE1EA">
+                        <MudCheckBox T="bool" Value="false" ValueChanged="@(_ => DoneAsync(r))" Disabled="@(!_canEdit)" aria-label="@($"Mark {r.Title} done")" Dense="true" />
+                        <div>
+                            <b style="font-size:14px">@r.Title</b>
+                            <div style="font-size:13px;color:@(r.DueAt < DateTime.UtcNow ? "#B42318" : "#566079");font-weight:@(r.DueAt < DateTime.UtcNow ? 600 : 400)">
+                                @r.DueAt.ToMalawi().ToString("ddd d MMM, HH:mm")@(r.DueAt < DateTime.UtcNow ? " · overdue" : "")
+                            </div>
+                        </div>
+                    </div>
+                }
+                @if (_canEdit)
+                {
+                    <MudTextField @bind-Value="_reminderTitle" Label="New reminder" Margin="Margin.Dense" Variant="Variant.Outlined" Class="mt-3" />
+                    <div class="d-flex gap-2 align-end mt-2">
+                        <MudDatePicker @bind-Date="_reminderDate" Label="Day" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                        <MudTimePicker @bind-Time="_reminderTime" Label="Time" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                    </div>
+                    <MudButton Variant="Variant.Outlined" Class="mt-2" OnClick="AddReminderAsync" Disabled="@(_savingReminder || string.IsNullOrWhiteSpace(_reminderTitle) || _reminderDate is null)">Add reminder</MudButton>
+                }
+            </div>
+
+            <div class="efu-card d-flex flex-column gap-2" style="font-size:14px">
+                <h2 class="efu-h2">Details</h2>
+                <div><span class="efu-label">Phone</span><div>@(_contact.Phone ?? "—")</div></div>
+                <div><span class="efu-label">Place</span><div>@(_contact.Place ?? "—")</div></div>
+                @if (_card is not null)
+                {
+                    if (!string.IsNullOrEmpty(_card.VehicleType)) { <div><span class="efu-label">Vehicles</span><div>@(_card.VehicleCount > 1 ? $"{_card.VehicleCount} × {_card.VehicleType}" : _card.VehicleType)</div></div> }
+                    if (!string.IsNullOrEmpty(_card.Route)) { <div><span class="efu-label">Route</span><div>@_card.Route</div></div> }
+                    if (!string.IsNullOrEmpty(_card.Details)) { <div><span class="efu-label">Notes</span><div>@_card.Details</div></div> }
+                    if (_card.MonthlyValueMwk is not null) { <div><span class="efu-label">Monthly value</span><div>@Stages.Mwk(_card.MonthlyValueMwk)</div></div> }
+                }
+                <div><span class="efu-label">Added</span><div>@_contact.CreatedAt.ToMalawi().ToString("d MMM yyyy")</div></div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Contact? _contact;
+    private PipelineCard? _card;
+    private bool _canEdit, _canEditPipeline, _seesApps;
+    private string _byName = "";
+    private ActivityKind _kind = ActivityKind.Note;
+    private string? _text;
+    private int? _minutes;
+    private string? _reminderTitle;
+    private DateTime? _reminderDate = MalawiTime.Today.AddDays(1);
+    private TimeSpan? _reminderTime = new(9, 0, 0);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var access = await Permissions.CurrentAsync();
+        _byName = access.DisplayName;
+        _canEdit = access.Can(Features.Contacts, AccessLevel.Edit);
+        _seesApps = access.Can(Features.AppsPeople);
+        await LoadAsync();
+        _canEditPipeline = _card is not null && access.Can(FeatureFor(_card.Pipeline), AccessLevel.Edit);
+    }
+
+    private static string FeatureFor(Pipeline p) => p switch
+    {
+        Pipeline.OwnerRecruitment => Features.Owners,
+        Pipeline.DriverRecruitment => Features.Drivers,
+        _ => Features.Clients
+    };
+
+    private async Task LoadAsync()
+    {
+        var id = Id;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var contact = await db.Contacts.AsNoTracking()
+            .Include(c => c.Cards).Include(c => c.Activities).Include(c => c.Reminders).AsSplitQuery()
+            .FirstOrDefaultAsync(c => c.Id == id);
+        if (id != Id) return; // the page moved to another contact while this loaded
+        _contact = contact;
+        _card = contact?.Cards.OrderByDescending(c => c.StageChangedAt).FirstOrDefault();
+    }
+
+    /// <summary>Saves only for the contact on screen, and only once it has loaded.</summary>
+    private bool OnShownContact(int contactId) => _contact is not null && _contact.Id == contactId && contactId == Id;
+
+    private string Subtitle()
+    {
+        var parts = new List<string?> { _contact!.Type.ToString(), _contact.Organisation, _contact.Place };
+        if (_card?.Route is { Length: > 0 }) parts.Add(_card.Route);
+        return string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+    }
+
+    private string WhatsAppLink()
+    {
+        var digits = new string((_contact?.WhatsApp ?? "").Where(char.IsDigit).ToArray());
+        return $"https://wa.me/{digits}";
+    }
+
+    private static string Initials(string name)
+    {
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return string.Concat(parts.Take(2).Select(p => char.ToUpperInvariant(p[0])));
+    }
+
+    private static string KindLabel(ActivityKind k) => k switch
+    {
+        ActivityKind.Call => "Call",
+        ActivityKind.WhatsApp => "WhatsApp",
+        ActivityKind.Visit => "Visit",
+        ActivityKind.Sms => "SMS",
+        ActivityKind.StageChange => "Stage",
+        _ => "Note"
+    };
+    private bool _savingNote;
+
+    private async Task SaveActivityAsync()
+    {
+        if (_savingNote) return;
+        _savingNote = true;
+        try
+        {
+            if (!_canEdit || string.IsNullOrWhiteSpace(_text)) return;
+            var contactId = Id; // the page can move to another contact while this saves
+            if (!OnShownContact(contactId)) return;
+            if (!(await Permissions.CurrentAsync()).Can(Features.Contacts, AccessLevel.Edit)) return;
+            var text = _text;
+            var minutes = _minutes;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.Activities.Add(new Activity { ContactId = contactId, Kind = _kind, Text = text.Trim(), Minutes = _kind == ActivityKind.Call ? minutes : null, ByName = _byName });
+            await db.SaveChangesAsync();
+            // Clear the box only if nothing new was typed while saving.
+            if (_text == text) _text = null;
+            if (_minutes == minutes) _minutes = null;
+            await LoadAsync();
+        }
+        finally { _savingNote = false; }
+    }
+
+    private async Task MoveToAsync(int stage)
+    {
+        if (!_canEditPipeline || _card is null || _card.Stage == stage) return;
+        var cardId = _card.Id;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var card = await db.PipelineCards.FirstAsync(c => c.Id == cardId);
+        var from = Stages.Name(card.Pipeline, card.Stage);
+        card.Stage = stage;
+        card.StageChangedAt = DateTime.UtcNow;
+        if (stage == Stages.Last(card.Pipeline) && card.WonAt is null) card.WonAt = DateTime.UtcNow;
+        db.Activities.Add(new Activity { ContactId = card.ContactId, Kind = ActivityKind.StageChange, Text = $"Moved from {from} to {Stages.Name(card.Pipeline, stage)}", ByName = _byName });
+        await db.SaveChangesAsync();
+        Snackbar.Add($"Moved to {Stages.Name(card.Pipeline, stage)}", Severity.Success);
+        await LoadAsync();
+    }
+
+    private bool _savingReminder;
+
+    private async Task AddReminderAsync()
+    {
+        if (_savingReminder) return;
+        _savingReminder = true;
+        try
+        {
+            if (!_canEdit || string.IsNullOrWhiteSpace(_reminderTitle) || _reminderDate is null) return;
+            var contactId = Id;
+            if (!OnShownContact(contactId)) return;
+            if (!(await Permissions.CurrentAsync()).Can(Features.Contacts, AccessLevel.Edit)) return;
+            var title = _reminderTitle;
+            var local = _reminderDate.Value.Date + (_reminderTime ?? TimeSpan.FromHours(9));
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.Reminders.Add(new Reminder { ContactId = contactId, Title = title.Trim(), DueAt = MalawiTime.ToUtc(local) });
+            await db.SaveChangesAsync();
+            if (_reminderTitle == title) _reminderTitle = null;
+            await LoadAsync();
+        }
+        finally { _savingReminder = false; }
+    }
+
+    private async Task DoneAsync(Reminder r)
+    {
+        if (!_canEdit) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var row = await db.Reminders.FindAsync(r.Id);
+        if (row is null) return;
+        row.Done = true;
+        await db.SaveChangesAsync();
+        await LoadAsync();
+    }
+}

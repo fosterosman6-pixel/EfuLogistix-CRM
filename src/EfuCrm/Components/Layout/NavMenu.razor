@@ -1,0 +1,55 @@
+@implements IDisposable
+@inject PermissionService Permissions
+@inject NavigationManager Nav
+
+@* Only the features this person may use are shown. Switched-off features disappear, not grey out. *@
+<MudNavMenu Class="efu-nav" Rounded="true" Margin="Margin.Dense">
+    @foreach (var item in _visible)
+    {
+        <MudNavLink Href="@item.Href" Match="@(item.Href == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)" Icon="@item.Icon">@item.Text</MudNavLink>
+    }
+</MudNavMenu>
+
+@code {
+    private sealed record Item(string FeatureKey, string Href, string Icon, string Text);
+
+    private static readonly Item[] All =
+    [
+        new(Features.Dashboard, "", Icons.Material.Filled.Dashboard, "Dashboard"),
+        new(Features.Contacts, "contacts", Icons.Material.Filled.Person, "Contacts & companies"),
+        new(Features.Owners, "owners", Icons.Material.Filled.LocalShipping, "Owner recruitment"),
+        new(Features.Drivers, "drivers", Icons.Material.Filled.AirlineSeatReclineNormal, "Driver recruitment"),
+        new(Features.Clients, "clients", Icons.Material.Filled.BusinessCenter, "Business clients"),
+        new(Features.Marketing, "marketing", Icons.Material.Filled.Campaign, "Marketing"),
+        new(Features.Funders, "funders", Icons.Material.Filled.Savings, "Funders & programs"),
+        new(Features.FinanceMoney, "finance", Icons.Material.Filled.Payments, "Finance"),
+        new(Features.Projects, "projects", Icons.Material.Filled.Assignment, "Projects"),
+        new(Features.StaffOwnLeave, "staff", Icons.Material.Filled.Badge, "Office staff"),
+        new(Features.AssetsOwn, "assets", Icons.Material.Filled.Devices, "Assets"),
+        new(Features.Apps, "apps", Icons.Material.Filled.Apps, "Apps"),
+        new(Features.Roles, "admin/roles", Icons.Material.Filled.AdminPanelSettings, "Roles & access"),
+    ];
+
+    private List<Item> _visible = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Nav.LocationChanged += OnLocationChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var access = await Permissions.CurrentAsync();
+        _visible = All.Where(i => access.Can(i.FeatureKey)).ToList();
+    }
+
+    // The admin may have changed access; refresh the menu on each page change.
+    private async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        await LoadAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}

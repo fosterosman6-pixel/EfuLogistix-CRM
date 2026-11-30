@@ -1,0 +1,21 @@
+<PageTitle>@Title · EfuLogistix CRM</PageTitle>
+
+<div class="d-flex flex-wrap gap-3 align-center justify-space-between mb-5">
+    <div>
+        <h1 class="efu-h1">@Title</h1>
+        @if (!string.IsNullOrEmpty(Subtitle))
+        {
+            <p class="efu-sub">@Subtitle</p>
+        }
+    </div>
+    @if (Actions is not null)
+    {
+        <div class="d-flex flex-wrap gap-2 align-center">@Actions</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public RenderFragment? Actions { get; set; }
+}

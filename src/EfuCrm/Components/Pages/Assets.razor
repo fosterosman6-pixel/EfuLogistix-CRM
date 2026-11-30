@@ -1,0 +1,218 @@
+@page "/assets"
+@attribute [Feature(Features.AssetsOwn)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject AuthenticationStateProvider Auth
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Assets" Subtitle="@(_manager ? "What the company owns and who has it" : "Items signed out to you")">
+    <Actions>
+        @if (_manager)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="StartNew">Add asset</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="d-flex flex-wrap gap-3 mb-4">
+    <StatCard Icon="@Icons.Material.Filled.Devices" Value="@_assets.Count.ToString()" Label="Assets" Hint="items recorded" />
+    <StatCard Icon="@Icons.Material.Filled.Payments" Value="@ErpText.Short(_assets.Sum(a => a.Value ?? 0))" Label="Total value" Hint="bought price" />
+    <StatCard Icon="@Icons.Material.Filled.Build" Value="@_assets.Count(a => a.NeedsAttention).ToString()" Label="Need attention" Hint="repair or renew" ValueColour="#9A5B00" />
+    <StatCard Icon="@Icons.Material.Filled.Person" Value="@_assets.Count(a => a.HolderStaffId != null).ToString()" Label="With staff" Hint="signed out to people" />
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-4">
+    <MudChip T="string" Color="@(_type is null ? Color.Primary : Color.Default)" OnClick="() => _type = null">All @_assets.Count</MudChip>
+    @foreach (var t in Enum.GetValues<AssetType>().Where(t => _assets.Any(a => a.Type == t)))
+    {
+        var type = t;
+        <MudChip T="string" Color="@(_type == type ? Color.Primary : Color.Default)" OnClick="() => _type = type">@type @_assets.Count(a => a.Type == type)</MudChip>
+    }
+</div>
+
+@if (_editing is not null)
+{
+    <div class="efu-card mb-4" style="max-width:900px">
+        <h2 class="efu-h2 mb-3">@(_editing.Id == 0 ? "New asset" : _editing.Name)</h2>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.Name" Label="Item" Variant="Variant.Outlined" Required="true" /></MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect T="AssetType" @bind-Value="_editing.Type" Label="Type" Variant="Variant.Outlined">
+                    @foreach (var t in Enum.GetValues<AssetType>()) { <MudSelectItem T="AssetType" Value="t">@t</MudSelectItem> }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="3"><MudNumericField @bind-Value="_editing.Value" Label="Value (MWK)" Variant="Variant.Outlined" Min="0" HideSpinButtons="true" /></MudItem>
+            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editing.Place" Label="Where (if no one has it)" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_editing.Condition" Label="Condition" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="4" Class="d-flex align-center"><MudCheckBox T="bool" @bind-Value="_editing.NeedsAttention" Label="Needs repair or renewal" Color="Color.Primary" /></MudItem>
+            <MudItem xs="12" sm="4"><MudDatePicker @bind-Date="_nextDate" Label="Next date" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="8"><MudTextField @bind-Value="_editing.NextNote" Label="What happens then (e.g. warranty ends, insurance)" Variant="Variant.Outlined" /></MudItem>
+        </MudGrid>
+        <div class="d-flex gap-2 mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_editing.Name))">Save</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="() => _editing = null" Disabled="_saving">Cancel</MudButton>
+        </div>
+    </div>
+}
+
+<MudTable T="Asset" Items="Shown" Hover="true" Elevation="0" Class="efu-card pa-0 mb-4" Breakpoint="Breakpoint.Sm">
+    <HeaderContent>
+        <MudTh>Item</MudTh><MudTh>Type</MudTh><MudTh>Who has it</MudTh><MudTh>Condition</MudTh><MudTh>Value</MudTh><MudTh>Next date</MudTh><MudTh></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Item"><b>@context.Name</b></MudTd>
+        <MudTd DataLabel="Type"><Pill>@context.Type</Pill></MudTd>
+        <MudTd DataLabel="Who has it">@(context.Holder?.Name ?? context.Place ?? "—")</MudTd>
+        <MudTd DataLabel="Condition">@context.Condition</MudTd>
+        <MudTd DataLabel="Value"><b>@Stages.Mwk(context.Value)</b></MudTd>
+        <MudTd DataLabel="Next date">
+            @if (context.NextDate is { } d)
+            {
+                <Pill Kind="@(d <= MalawiTime.TodayDate.AddDays(30) ? "warn" : "blue")">@(context.NextNote ?? "Next") @d.ToString("MMM yyyy")</Pill>
+            }
+            else if (context.NeedsAttention)
+            {
+                <Pill Kind="warn">Needs attention</Pill>
+            }
+            else
+            {
+                <span>—</span>
+            }
+        </MudTd>
+        <MudTd>
+            @if (_manager)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Edit {context.Name}")" OnClick="() => Edit(context)" />
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent><div class="efu-muted pa-4">@(_manager ? "No assets yet." : "Nothing is signed out to you.")</div></NoRecordsContent>
+</MudTable>
+
+<div class="d-flex flex-wrap gap-4 align-start">
+    <div class="efu-card" style="flex:1 1 360px">
+        <h2 class="efu-h2 mb-2">Coming up</h2>
+        @foreach (var a in _assets.Where(a => a.NextDate != null).OrderBy(a => a.NextDate).Take(8))
+        {
+            <div class="d-flex justify-space-between align-center py-2" style="border-bottom:1px solid #EEF1F6">
+                <div><b>@(a.NextNote ?? "Check")</b><div class="efu-muted">@a.Name</div></div>
+                <Pill Kind="@(a.NextDate <= MalawiTime.TodayDate.AddDays(30) ? "warn" : "blue")">@a.NextDate!.Value.ToString("d MMM yyyy")</Pill>
+            </div>
+        }
+        @if (!_assets.Any(a => a.NextDate != null)) { <div class="efu-muted">No dates coming up.</div> }
+    </div>
+
+    @if (_manager)
+    {
+        <div class="efu-card" style="flex:1 1 360px">
+            <h2 class="efu-h2 mb-3">Hand over an item</h2>
+            <MudSelect T="int?" @bind-Value="_handAsset" Label="Item" Variant="Variant.Outlined" Class="mb-3">
+                @foreach (var a in _assets) { <MudSelectItem T="int?" Value="a.Id">@a.Name</MudSelectItem> }
+            </MudSelect>
+            <MudSelect T="int?" @bind-Value="_handTo" Label="Give to" Variant="Variant.Outlined" Class="mb-3" Clearable="true" Placeholder="Back to the office">
+                @foreach (var s in _staff) { <MudSelectItem T="int?" Value="s.Id">@s.Name</MudSelectItem> }
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="HandOverAsync" Disabled="@(_saving || _handAsset is null)">Sign out item</MudButton>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Asset> _assets = [];
+    private List<StaffMember> _staff = [];
+    private AssetType? _type;
+    private Asset? _editing;
+    private DateTime? _nextDate;
+    private int? _handAsset, _handTo;
+    private bool _manager, _saving;
+    private string? _myUserId, _myName;
+
+    private IEnumerable<Asset> Shown => _type is null ? _assets : _assets.Where(a => a.Type == _type);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await Auth.GetAuthenticationStateAsync();
+        _myUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        _myName = state.User.Identity?.Name;
+        await ReadAccessAsync();
+        await LoadAsync();
+    }
+
+    /// <summary>View: only items signed out to you. Add & edit: every item, and handing them over.</summary>
+    private async Task ReadAccessAsync() => _manager = (await Permissions.CurrentAsync()).Can(Features.AssetsOwn, AccessLevel.Edit);
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var q = db.Assets.AsNoTracking().Include(a => a.Holder).AsQueryable();
+        if (!_manager) q = q.Where(a => a.Holder != null && a.Holder.UserId == _myUserId);
+        _assets = await q.OrderBy(a => a.Type).ThenBy(a => a.Name).ToListAsync();
+        _staff = _manager ? await db.StaffMembers.AsNoTracking().Where(s => s.Active).OrderBy(s => s.Name).ToListAsync() : [];
+    }
+
+    private void StartNew() { _editing = new Asset(); _nextDate = null; }
+
+    private void Edit(Asset a)
+    {
+        _editing = new Asset
+        {
+            Id = a.Id, Name = a.Name, Type = a.Type, Value = a.Value, Place = a.Place, Condition = a.Condition,
+            NeedsAttention = a.NeedsAttention, NextNote = a.NextNote
+        };
+        _nextDate = a.NextDate?.ToDateTime(TimeOnly.MinValue);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || _editing is null) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_manager) return;
+            var form = _editing;
+            var next = _nextDate is { } d ? DateOnly.FromDateTime(d) : (DateOnly?)null;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var row = form.Id == 0 ? db.Assets.Add(new Asset()).Entity : await db.Assets.FirstAsync(a => a.Id == form.Id);
+            row.Name = form.Name.Trim();
+            row.Type = form.Type;
+            row.Value = form.Value;
+            row.Place = form.Place?.Trim();
+            row.Condition = string.IsNullOrWhiteSpace(form.Condition) ? "Good" : form.Condition.Trim();
+            row.NeedsAttention = form.NeedsAttention;
+            row.NextDate = next;
+            row.NextNote = form.NextNote?.Trim();
+            await db.SaveChangesAsync();
+            Snackbar.Add("Saved", Severity.Success);
+            if (ReferenceEquals(_editing, form)) _editing = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task HandOverAsync()
+    {
+        if (_saving || _handAsset is null) return;
+        _saving = true;
+        try
+        {
+            await ReadAccessAsync();
+            if (!_manager) return;
+            var assetId = _handAsset.Value;
+            var to = _handTo;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var asset = await db.Assets.FirstOrDefaultAsync(a => a.Id == assetId);
+            if (asset is null) return;
+            var toName = to is null ? "Office" : await db.StaffMembers.Where(s => s.Id == to).Select(s => s.Name).FirstOrDefaultAsync() ?? "";
+            asset.HolderStaffId = to;
+            if (to is null) asset.Place ??= "Office";
+            db.AssetHandovers.Add(new AssetHandover { AssetId = asset.Id, ToStaffId = to, ToName = toName, ByName = _myName ?? "" });
+            await db.SaveChangesAsync();
+            Snackbar.Add($"{asset.Name} is now with {toName}", Severity.Success);
+            _handAsset = null;
+            _handTo = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+}

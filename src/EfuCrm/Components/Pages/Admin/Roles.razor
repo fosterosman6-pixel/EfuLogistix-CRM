@@ -1,0 +1,490 @@
+@page "/admin/roles"
+@attribute [Feature(Features.Roles, AccessLevel.Edit)]
+@using System.Security.Cryptography
+@using Microsoft.AspNetCore.Identity
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject UserManager<ApplicationUser> Users
+@inject IServiceScopeFactory ScopeFactory
+@inject PermissionService Permissions
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Roles & access" Subtitle="Give each staff member only the features they need" />
+
+<MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4">
+    <MudTabPanel Text="Roles">
+        <div class="d-flex flex-wrap gap-4 align-start">
+            <div class="d-flex flex-column gap-4" style="flex:1 1 260px">
+                <div class="efu-card d-flex flex-column gap-2">
+                    <h2 class="efu-h2 mb-1">Roles</h2>
+                    @foreach (var r in _roles)
+                    {
+                        var role = r;
+                        var selected = _selected?.Id == role.Id;
+                        <button type="button" @onclick="() => Select(role)"
+                                style="text-align:left;padding:12px;border-radius:12px;cursor:pointer;font-family:inherit;border:1px solid @(selected ? "#0A2253" : "#DCE1EA");background:@(selected ? "#EEF8D2" : "#fff")">
+                            <div style="font-weight:800;font-size:14px;color:#0F1B38">@role.Name</div>
+                            <div class="efu-muted">@role.Users.Count @(role.Users.Count == 1 ? "person" : "people") · @role.Description</div>
+                            @if (role.IsAdmin) { <div class="mt-1"><Pill Kind="navy">Full access</Pill></div> }
+                        </button>
+                    }
+                    <div class="d-flex gap-2 align-end mt-2">
+                        <MudTextField @bind-Value="_newRoleName" Label="New role name" Margin="Margin.Dense" Variant="Variant.Outlined" />
+                        <MudButton Variant="Variant.Outlined" OnClick="AddRoleAsync" Disabled="@string.IsNullOrWhiteSpace(_newRoleName)">Add</MudButton>
+                    </div>
+                </div>
+
+                @if (_selected is not null)
+                {
+                    <div class="efu-card">
+                        <h2 class="efu-h2 mb-2">Menu for this role</h2>
+                        <div style="background:#0A2253;border-radius:12px;padding:8px">
+                            @foreach (var f in MenuPreview())
+                            {
+                                <div style="padding:7px 10px;color:#C9D3E8;font-size:13px;font-weight:600">@f</div>
+                            }
+                            @if (!MenuPreview().Any()) { <div style="padding:7px 10px;color:#C9D3E8;font-size:13px">Nothing switched on yet</div> }
+                        </div>
+                        <div class="efu-muted mt-2">Switched-off features disappear from their menu, not greyed out.</div>
+                    </div>
+                }
+            </div>
+
+            @if (_selected is not null)
+            {
+                <div class="efu-card" style="flex:3 1 640px">
+                    <div class="d-flex flex-wrap gap-2 align-center justify-space-between mb-2">
+                        <div>
+                            <h2 class="efu-h2" style="font-size:20px">@_selected.Name</h2>
+                            <div class="efu-muted">@(_selected.IsAdmin ? "The admin role can always do everything." : "Choose what this role can do in each part")</div>
+                        </div>
+                        @if (!_selected.IsAdmin)
+                        {
+                            <div class="d-flex gap-2">
+                                <MudButton Variant="Variant.Outlined" OnClick="CopyRoleAsync">Copy role</MudButton>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveRoleAsync" Disabled="@(!_dirty)">Save changes</MudButton>
+                            </div>
+                        }
+                    </div>
+                    @if (!_selected.IsAdmin)
+                    {
+                        <AccessMatrix Values="_matrix" OnChanged="() => _dirty = true" />
+                    }
+                </div>
+            }
+        </div>
+    </MudTabPanel>
+
+    <MudTabPanel Text="People">
+        <div class="d-flex flex-wrap gap-4 align-start">
+            <div class="efu-card" style="flex:3 1 600px">
+                <div class="d-flex justify-space-between align-center mb-2">
+                    <h2 class="efu-h2">People and their role</h2>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="() => _inviting = !_inviting">Add staff</MudButton>
+                </div>
+                <MudSimpleTable Dense="true" Elevation="0" Hover="true">
+                    <thead><tr><th>Staff</th><th>Role</th><th>Extra access (this person only)</th><th>Status</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var u in _people)
+                        {
+                            var person = u;
+                            <tr>
+                                <td><b>@person.FullName</b><div class="efu-muted">@person.Email</div></td>
+                                <td>
+                                    <MudSelect T="int?" Value="person.StaffRoleId" ValueChanged="@(v => ChangeRoleAsync(person, v))" Margin="Margin.Dense" Variant="Variant.Outlined"
+                                               Disabled="@(person.Id == _me)" Style="min-width:220px" aria-label="@($"Role for {person.FullName}")">
+                                        @foreach (var r in _roles)
+                                        {
+                                            <MudSelectItem T="int?" Value="@((int?)r.Id)">@r.Name</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                </td>
+                                <td>
+                                    @if (person.PermissionOverrides.Count == 0) { <span class="efu-muted">—</span> }
+                                    @foreach (var o in person.PermissionOverrides)
+                                    {
+                                        <div style="color:#4D7300;font-weight:700;font-size:13px">+ @(Features.Find(o.FeatureKey)?.Name ?? o.FeatureKey): @LevelName(o.Level)@(o.CanApprove ? ", approve" : "")</div>
+                                    }
+                                </td>
+                                <td>
+                                    <MudSwitch T="bool" Value="person.IsActive" ValueChanged="@(v => SetActiveAsync(person, v))" Color="Color.Secondary"
+                                               Disabled="@(person.Id == _me)" Label="@(person.IsActive ? "Active" : "Off")" />
+                                </td>
+                                <td>
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => EditOverrides(person)">Edit access</MudButton>
+                                    @if (person.Id != _me)
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="() => ResetPasswordAsync(person)" Disabled="_busy">Reset password</MudButton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </div>
+
+            <div class="d-flex flex-column gap-4" style="flex:2 1 360px">
+                @if (_inviting)
+                {
+                    <div class="efu-card">
+                        <h2 class="efu-h2 mb-2">Add staff</h2>
+                        <MudTextField @bind-Value="_inviteName" Label="Full name" Variant="Variant.Outlined" Class="mb-2" />
+                        <MudTextField @bind-Value="_inviteEmail" Label="Email (used to sign in)" Variant="Variant.Outlined" Class="mb-2" />
+                        <MudSelect T="int?" @bind-Value="_inviteRole" Label="Role" Variant="Variant.Outlined" Class="mb-3">
+                            @foreach (var r in _roles)
+                            {
+                                <MudSelectItem T="int?" Value="@((int?)r.Id)">@r.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="InviteAsync"
+                                   Disabled="@(string.IsNullOrWhiteSpace(_inviteName) || string.IsNullOrWhiteSpace(_inviteEmail) || _inviteRole is null)">Create account</MudButton>
+                    </div>
+                }
+                @if (_newPassword is not null)
+                {
+                    <MudAlert Severity="Severity.Success" ShowCloseIcon="true" CloseIconClicked="() => _newPassword = null">
+                        @_newPasswordText Give it to them privately; they can change it under My account:
+                        <div style="font:700 18px monospace;margin-top:6px">@_newPassword</div>
+                        It is shown only once.
+                    </MudAlert>
+                }
+                @if (_overrideFor is not null)
+                {
+                    <div class="efu-card">
+                        <h2 class="efu-h2">Extra access for @_overrideFor.FullName</h2>
+                        <div class="efu-muted mb-2">Adds to their role, for this person only. "No access" here means nothing extra.</div>
+                        <AccessMatrix Values="_overrideMatrix" OnChanged="() => { }" Compact="true" />
+                        <div class="d-flex gap-2 mt-3">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveOverridesAsync">Save extra access</MudButton>
+                            <MudButton Variant="Variant.Outlined" OnClick="() => _overrideFor = null">Cancel</MudButton>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Change log">
+        <div class="efu-card" style="max-width:760px">
+            @foreach (var l in _log)
+            {
+                <div class="d-flex justify-space-between gap-3 py-2" style="border-bottom:1px solid #DCE1EA;font-size:14px">
+                    <span><b>@l.ByName</b> @l.Text</span>
+                    <span class="efu-muted" style="white-space:nowrap">@l.At.ToMalawi().ToString("d MMM, HH:mm")</span>
+                </div>
+            }
+            @if (_log.Count == 0) { <div class="efu-muted">No changes yet.</div> }
+        </div>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private List<StaffRole> _roles = [];
+    private List<ApplicationUser> _people = [];
+    private List<AccessChangeLog> _log = [];
+    private StaffRole? _selected;
+    private Dictionary<string, AccessMatrix.Cell> _matrix = new();
+    private bool _dirty;
+    private string? _newRoleName;
+    private string _me = "", _myName = "";
+
+    private bool _inviting;
+    private string? _inviteName, _inviteEmail, _newPassword, _newPasswordText;
+    private int? _inviteRole;
+
+    private ApplicationUser? _overrideFor;
+    private Dictionary<string, AccessMatrix.Cell> _overrideMatrix = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var access = await Permissions.CurrentAsync();
+        _me = access.UserId;
+        _myName = access.DisplayName;
+        await LoadAsync();
+        Select(_roles.FirstOrDefault(r => !r.IsAdmin) ?? _roles.FirstOrDefault());
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _roles = await db.StaffRoles.AsNoTracking().Include(r => r.Permissions).Include(r => r.Users)
+            .OrderByDescending(r => r.IsAdmin).ThenBy(r => r.Name).ToListAsync();
+        _people = await db.Users.AsNoTracking().Include(u => u.PermissionOverrides)
+            .OrderBy(u => u.FullName).ToListAsync();
+        _log = await db.AccessChangeLogs.AsNoTracking().OrderByDescending(l => l.At).Take(50).ToListAsync();
+        if (_selected is not null) _selected = _roles.FirstOrDefault(r => r.Id == _selected.Id);
+    }
+
+    private void Select(StaffRole? role)
+    {
+        _selected = role;
+        _dirty = false;
+        _matrix = Features.All.ToDictionary(f => f.Key, f =>
+        {
+            var p = role?.Permissions.FirstOrDefault(x => x.FeatureKey == f.Key);
+            return new AccessMatrix.Cell { Level = p?.Level ?? AccessLevel.None, Approve = p?.CanApprove ?? false };
+        });
+    }
+
+    private IEnumerable<string> MenuPreview() =>
+        _selected?.IsAdmin == true
+            ? Features.All.Select(f => f.Name)
+            : Features.All.Where(f => _matrix.TryGetValue(f.Key, out var c) && c.Level > AccessLevel.None).Select(f => f.Name);
+
+    private static string LevelName(AccessLevel l) => l switch
+    {
+        AccessLevel.View => "view",
+        AccessLevel.Edit => "add & edit",
+        AccessLevel.Delete => "delete",
+        _ => "no access"
+    };
+
+    private async Task LogAsync(ApplicationDbContext db, string text)
+    {
+        db.AccessChangeLogs.Add(new AccessChangeLog { ByName = _myName, Text = text });
+        await Task.CompletedTask;
+    }
+
+    private bool _busy;
+
+    /// <summary>Copies the matrix so a click on another role during a save can't change what is saved.</summary>
+    private static List<(string Key, AccessLevel Level, bool Approve)> Snapshot(Dictionary<string, AccessMatrix.Cell> m) =>
+        m.Select(x => (x.Key, x.Value.Level, x.Value.Approve)).ToList();
+
+    private async Task SaveRoleAsync()
+    {
+        if (_busy || _selected is null || _selected.IsAdmin) return;
+        _busy = true;
+        try
+        {
+            var roleId = _selected.Id;
+            var roleName = _selected.Name;
+            var cells = Snapshot(_matrix);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var existing = await db.RolePermissions.Where(p => p.StaffRoleId == roleId).ToListAsync();
+            db.RolePermissions.RemoveRange(existing);
+            foreach (var (key, level, approve) in cells.Where(c => c.Level > AccessLevel.None))
+            {
+                var f = Features.Find(key);
+                db.RolePermissions.Add(new RolePermission
+                {
+                    StaffRoleId = roleId, FeatureKey = key, Level = level, CanApprove = f?.HasApprove == true && approve
+                });
+            }
+            await LogAsync(db, $"changed access for {roleName}");
+            await db.SaveChangesAsync();
+            Permissions.Reset();
+            Snackbar.Add("Access saved. It applies from their next page.", Severity.Success);
+            await LoadAsync();
+            if (_selected?.Id == roleId) Select(_selected);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task AddRoleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newRoleName)) return;
+        var name = _newRoleName.Trim();
+        await using var db = await DbFactory.CreateDbContextAsync();
+        if (await db.StaffRoles.AnyAsync(r => r.Name == name)) { Snackbar.Add("A role with that name exists", Severity.Warning); return; }
+        var role = new StaffRole { Name = name, Description = "New role" };
+        db.StaffRoles.Add(role);
+        await LogAsync(db, $"created role {name}");
+        await db.SaveChangesAsync();
+        _newRoleName = null;
+        await LoadAsync();
+        Select(_roles.First(r => r.Id == role.Id));
+    }
+
+    private async Task CopyRoleAsync()
+    {
+        if (_busy || _selected is null) return;
+        _busy = true;
+        try
+        {
+            var fromName = _selected.Name;
+            var description = _selected.Description;
+            var cells = Snapshot(_matrix);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var name = $"{fromName} (copy)";
+            var n = 2;
+            while (await db.StaffRoles.AnyAsync(r => r.Name == name)) name = $"{fromName} (copy {n++})";
+            var copy = new StaffRole
+            {
+                Name = name,
+                Description = description,
+                Permissions = cells.Where(c => c.Level > AccessLevel.None)
+                    .Select(c => new RolePermission { FeatureKey = c.Key, Level = c.Level, CanApprove = c.Approve }).ToList()
+            };
+            db.StaffRoles.Add(copy);
+            await LogAsync(db, $"copied {fromName} to {name}");
+            await db.SaveChangesAsync();
+            await LoadAsync();
+            Select(_roles.First(r => r.Id == copy.Id));
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ChangeRoleAsync(ApplicationUser person, int? roleId)
+    {
+        if (person.Id == _me) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var u = await db.Users.FirstAsync(x => x.Id == person.Id);
+        u.StaffRoleId = roleId;
+        // A new stamp makes any older copy of this account (e.g. a switch-off in progress) fail instead of undoing the role.
+        u.ConcurrencyStamp = Guid.NewGuid().ToString();
+        var roleName = _roles.FirstOrDefault(r => r.Id == roleId)?.Name ?? "no role";
+        await LogAsync(db, $"gave {person.FullName} the role {roleName}");
+        await db.SaveChangesAsync();
+        Permissions.Reset();
+        Snackbar.Add($"{person.FullName} is now {roleName}", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task SetActiveAsync(ApplicationUser person, bool active)
+    {
+        if (_busy || person.Id == _me) return;
+        _busy = true;
+        try
+        {
+            // A fresh scope loads the person anew, so an old copy can't write back a role changed since.
+            using var scope = ScopeFactory.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var u = await users.FindByIdAsync(person.Id);
+            if (u is null) return;
+            u.IsActive = active;
+            // Switched-off staff are locked out until switched on again; every step must succeed.
+            var steps = new Func<Task<IdentityResult>>[]
+            {
+                () => users.UpdateAsync(u),
+                () => users.SetLockoutEnabledAsync(u, true),
+                () => users.SetLockoutEndDateAsync(u, active ? null : DateTimeOffset.MaxValue),
+                () => users.UpdateSecurityStampAsync(u),
+            };
+            foreach (var step in steps)
+            {
+                var r = await step();
+                if (!r.Succeeded)
+                {
+                    Snackbar.Add($"Could not finish {(active ? "switching on" : "switching off")} {person.FullName}. Someone changed the account at the same time; try again.", Severity.Error);
+                    await LoadAsync();
+                    return;
+                }
+            }
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await LogAsync(db, $"{(active ? "switched on" : "switched off")} {person.FullName}");
+            await db.SaveChangesAsync();
+            Permissions.Reset();
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task InviteAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_inviteName) || string.IsNullOrWhiteSpace(_inviteEmail) || _inviteRole is null) return;
+        var password = NewPassword();
+        var email = _inviteEmail.Trim();
+        var user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true, FullName = _inviteName.Trim(), StaffRoleId = _inviteRole };
+        var result = await Users.CreateAsync(user, password);
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(string.Join(" ", result.Errors.Select(e => e.Description)), Severity.Error);
+            return;
+        }
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await LogAsync(db, $"added {user.FullName} as {_roles.FirstOrDefault(r => r.Id == _inviteRole)?.Name}");
+        await db.SaveChangesAsync();
+        _newPassword = password;
+        _newPasswordText = "Account created.";
+        _inviting = false;
+        _inviteName = _inviteEmail = null;
+        _inviteRole = null;
+        await LoadAsync();
+    }
+
+    /// <summary>Gives a staff member a new password (shown once to the admin) and signs them out everywhere.</summary>
+    private async Task ResetPasswordAsync(ApplicationUser person)
+    {
+        if (_busy || person.Id == _me) return;
+        _busy = true;
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var u = await users.FindByIdAsync(person.Id);
+            if (u is null) return;
+            var password = NewPassword();
+            var token = await users.GeneratePasswordResetTokenAsync(u);
+            var result = await users.ResetPasswordAsync(u, token, password);
+            if (!result.Succeeded)
+            {
+                Snackbar.Add(string.Join(" ", result.Errors.Select(e => e.Description)), Severity.Error);
+                return;
+            }
+            if (u.IsActive) await users.SetLockoutEndDateAsync(u, null); // a forgotten password often ends in a lockout
+            await users.ResetAccessFailedCountAsync(u);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await LogAsync(db, $"reset the password of {person.FullName}");
+            await db.SaveChangesAsync();
+            _newPassword = password;
+            _newPasswordText = $"New password for {person.FullName}.";
+        }
+        finally { _busy = false; }
+    }
+
+    private static string NewPassword()
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ", lower = "abcdefghijkmnopqrstuvwxyz", digits = "23456789", symbols = "!@#$%*?";
+        const string all = upper + lower + digits + symbols;
+        var chars = new List<char>
+        {
+            upper[RandomNumberGenerator.GetInt32(upper.Length)],
+            lower[RandomNumberGenerator.GetInt32(lower.Length)],
+            digits[RandomNumberGenerator.GetInt32(digits.Length)],
+            symbols[RandomNumberGenerator.GetInt32(symbols.Length)]
+        };
+        while (chars.Count < 14) chars.Add(all[RandomNumberGenerator.GetInt32(all.Length)]);
+        return new string(chars.OrderBy(_ => RandomNumberGenerator.GetInt32(1000)).ToArray());
+    }
+
+    private void EditOverrides(ApplicationUser person)
+    {
+        _overrideFor = person;
+        _overrideMatrix = Features.All.ToDictionary(f => f.Key, f =>
+        {
+            var o = person.PermissionOverrides.FirstOrDefault(x => x.FeatureKey == f.Key);
+            return new AccessMatrix.Cell { Level = o?.Level ?? AccessLevel.None, Approve = o?.CanApprove ?? false };
+        });
+    }
+
+    private async Task SaveOverridesAsync()
+    {
+        if (_busy || _overrideFor is null) return;
+        _busy = true;
+        try
+        {
+            var person = _overrideFor;
+            var personId = person.Id;
+            var personName = person.FullName;
+            var cells = Snapshot(_overrideMatrix);
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var existing = await db.UserPermissionOverrides.Where(o => o.UserId == personId).ToListAsync();
+            db.UserPermissionOverrides.RemoveRange(existing);
+            var added = new List<string>();
+            foreach (var (key, level, approve) in cells.Where(c => c.Level > AccessLevel.None || c.Approve))
+            {
+                db.UserPermissionOverrides.Add(new UserPermissionOverride { UserId = personId, FeatureKey = key, Level = level, CanApprove = approve });
+                added.Add($"{Features.Find(key)?.Name}: {LevelName(level)}");
+            }
+            await LogAsync(db, added.Count == 0
+                ? $"removed extra access from {personName}"
+                : $"gave {personName} extra access ({string.Join(", ", added)})");
+            await db.SaveChangesAsync();
+            Permissions.Reset();
+            Snackbar.Add("Extra access saved", Severity.Success);
+            if (ReferenceEquals(_overrideFor, person)) _overrideFor = null;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+}

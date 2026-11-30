@@ -1,0 +1,167 @@
+@page "/contacts"
+@attribute [Feature(Features.Contacts)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Contacts & companies" Subtitle="Everyone you are growing the business with: owners, drivers, clients, funders.">
+    <Actions>
+        @if (_canEdit)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => _adding = !_adding">Add contact</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (_adding)
+{
+    <div class="efu-card mb-4" style="max-width:760px">
+        <h2 class="efu-h2 mb-3">New contact</h2>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.Name" Label="Name" Variant="Variant.Outlined" Required="true" /></MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="ContactType" @bind-Value="_new.Type" Label="Type" Variant="Variant.Outlined">
+                    <MudSelectItem T="ContactType" Value="ContactType.Person">Person</MudSelectItem>
+                    <MudSelectItem T="ContactType" Value="ContactType.Company">Company</MudSelectItem>
+                    <MudSelectItem T="ContactType" Value="ContactType.Funder">Funder</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.Phone" Label="Phone" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.WhatsApp" Label="WhatsApp" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.Organisation" Label="@(_new.Type == ContactType.Person ? "Works for" : "Main contact person")" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_new.Place" Label="Place" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="LeadSource" @bind-Value="_new.Source" Label="Where we met them" Variant="Variant.Outlined">
+                    @foreach (var s in Enum.GetValues<LeadSource>())
+                    {
+                        <MudSelectItem T="LeadSource" Value="s">@s.Label()</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="string" @bind-Value="_new.Language" Label="Language" Variant="Variant.Outlined">
+                    <MudSelectItem T="string" Value="@("Chichewa")">Chichewa</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("English")">English</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Chiyao")">Chiyao</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12"><MudCheckBox T="bool" @bind-Value="_new.SmsConsent" Label="Said yes to SMS messages from us" /></MudItem>
+        </MudGrid>
+        <div class="d-flex gap-2 mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_new.Name))">Save</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="() => _adding = false">Cancel</MudButton>
+        </div>
+    </div>
+}
+
+<div class="d-flex flex-wrap gap-2 align-center mb-3">
+    @foreach (var t in _tabs)
+    {
+        var tab = t;
+        <MudButton Variant="@(_type == tab.Type ? Variant.Filled : Variant.Outlined)" Color="@(_type == tab.Type ? Color.Primary : Color.Default)"
+                   OnClick="() => SetType(tab.Type)">@tab.Label @Count(tab.Type)</MudButton>
+    }
+    <MudSpacer />
+    <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Placeholder="Search name, company, phone" Adornment="Adornment.Start"
+                  AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300" Style="max-width:320px" />
+</div>
+
+<MudTable T="ContactRow" Items="Filtered" Hover="true" Elevation="0" Class="efu-card pa-0" Breakpoint="Breakpoint.Sm"
+          OnRowClick="@(e => Nav.NavigateTo($"contacts/{e.Item!.Id}"))" RowStyle="cursor:pointer" RowsPerPage="25">
+    <HeaderContent>
+        <MudTh>Name</MudTh>
+        <MudTh>Type</MudTh>
+        <MudTh>Phone / WhatsApp</MudTh>
+        <MudTh>Pipeline</MudTh>
+        <MudTh>Last contact</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Name"><b>@context.Name</b><div class="efu-muted">@context.Organisation</div></MudTd>
+        <MudTd DataLabel="Type">@context.Type</MudTd>
+        <MudTd DataLabel="Phone">@context.Phone</MudTd>
+        <MudTd DataLabel="Pipeline">
+            @if (context.PipelineText is not null) { <Pill Kind="@context.PipelineKind">@context.PipelineText</Pill> }
+        </MudTd>
+        <MudTd DataLabel="Last contact" Class="efu-muted">@(context.LastAt?.ToMalawi().ToString("d MMM") ?? "—")</MudTd>
+    </RowTemplate>
+    <PagerContent><MudTablePager HideRowsPerPage="true" /></PagerContent>
+</MudTable>
+
+@code {
+    private sealed record ContactRow(int Id, string Name, ContactType Type, string? Organisation, string? Phone, string? PipelineText, string PipelineKind, DateTime? LastAt);
+    private sealed record Tab(ContactType? Type, string Label);
+
+    private static readonly Tab[] _tabs = [new(null, "All"), new(ContactType.Person, "People"), new(ContactType.Company, "Companies"), new(ContactType.Funder, "Funders")];
+
+    private List<ContactRow> _rows = [];
+    private ContactType? _type;
+    private string _search = "";
+    private bool _canEdit, _adding;
+    private Contact _new = new();
+
+    private IEnumerable<ContactRow> Filtered => _rows
+        .Where(r => _type is null || r.Type == _type)
+        .Where(r => string.IsNullOrWhiteSpace(_search)
+                    || r.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+                    || (r.Organisation?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (r.Phone?.Contains(_search) ?? false));
+
+    private int Count(ContactType? t) => t is null ? _rows.Count : _rows.Count(r => r.Type == t);
+    private void SetType(ContactType? t) => _type = t;
+    private void OnSearch(string s) => _search = s ?? "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var access = await Permissions.CurrentAsync();
+        _canEdit = access.Can(Features.Contacts, AccessLevel.Edit);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var list = await db.Contacts.AsNoTracking()
+            .Select(c => new
+            {
+                c.Id, c.Name, c.Type, c.Organisation, c.Phone,
+                Card = c.Cards.OrderByDescending(k => k.StageChangedAt).Select(k => new { k.Pipeline, k.Stage }).FirstOrDefault(),
+                Last = c.Activities.Max(a => (DateTime?)a.At)
+            })
+            .OrderBy(c => c.Name)
+            .ToListAsync();
+
+        _rows = list.Select(c => new ContactRow(c.Id, c.Name, c.Type, c.Organisation, c.Phone,
+            c.Card is null ? null : $"{PipelineName(c.Card.Pipeline)} · {Stages.Name(c.Card.Pipeline, c.Card.Stage)}",
+            c.Card is null ? "plain" : Pill.ForStage(c.Card.Pipeline, c.Card.Stage),
+            c.Last)).ToList();
+    }
+
+    private static string PipelineName(Pipeline p) => p switch
+    {
+        Pipeline.OwnerRecruitment => "Owner",
+        Pipeline.DriverRecruitment => "Driver",
+        _ => "Client"
+    };
+    private bool _saving;
+
+    private async Task AddAsync()
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            if (!_canEdit || string.IsNullOrWhiteSpace(_new.Name)) return;
+            await using var db = await DbFactory.CreateDbContextAsync();
+            _new.Name = _new.Name.Trim();
+            db.Contacts.Add(_new);
+            await db.SaveChangesAsync();
+            Snackbar.Add($"{_new.Name} added", Severity.Success);
+            var id = _new.Id;
+            _new = new Contact();
+            _adding = false;
+            Nav.NavigateTo($"contacts/{id}");
+        }
+        finally { _saving = false; }
+    }
+}

@@ -1,0 +1,143 @@
+@page "/funders"
+@attribute [Feature(Features.Funders)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject PermissionService Permissions
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Funders & programs" Subtitle="International funders only · status and deadlines">
+    <Actions>
+        @if (_canEdit)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="StartNew">Add program</MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="efu-card d-flex flex-wrap gap-2 mb-4">
+    @foreach (var s in Enum.GetValues<FunderStatus>())
+    {
+        var count = _rows.Count(r => r.Status == s);
+        <div style="flex:1 1 120px;text-align:center;padding:10px;border-radius:12px;@(s == FunderStatus.Applied && count > 0 ? "background:#EEF8D2;color:#4D7300" : "background:#F3F5F9")">
+            <div style="font-weight:700;font-size:14px">@s</div><div style="font-size:12px">@count</div>
+        </div>
+    }
+</div>
+
+@if (_editing is not null)
+{
+    <div class="efu-card mb-4" style="max-width:820px">
+        <h2 class="efu-h2 mb-3">@(_editing.Id == 0 ? "New program" : _editing.Name)</h2>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.Name" Label="Program" Variant="Variant.Outlined" Required="true" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_editing.Website" Label="Website" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" @bind-Value="_editing.Kind" Label="Kind" Variant="Variant.Outlined">
+                    @foreach (var k in new[] { "Grant", "Accelerator", "Competition", "Loan", "Investor" })
+                    {
+                        <MudSelectItem T="string" Value="k">@k</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" @bind-Value="_editing.ForBranch" Label="For" Variant="Variant.Outlined">
+                    <MudSelectItem T="string" Value="@("EfuLogistix")">EfuLogistix</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Tech branch")">Tech branch</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Both")">Both</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudSelect T="FunderStatus" @bind-Value="_editing.Status" Label="Status" Variant="Variant.Outlined">
+                    @foreach (var s in Enum.GetValues<FunderStatus>())
+                    {
+                        <MudSelectItem T="FunderStatus" Value="s">@s</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="4"><MudDatePicker @bind-Date="_editing.Deadline" Label="Deadline" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="8"><MudTextField @bind-Value="_editing.NextStep" Label="Next step" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_editing.Notes" Label="Notes" Lines="2" Variant="Variant.Outlined" /></MudItem>
+        </MudGrid>
+        <div class="d-flex gap-2 mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_editing.Name))">Save</MudButton>
+            <MudButton Variant="Variant.Outlined" OnClick="() => _editing = null" Disabled="_saving">Cancel</MudButton>
+        </div>
+    </div>
+}
+
+<MudTable T="FunderProgram" Items="_rows" Hover="true" Elevation="0" Class="efu-card pa-0" Breakpoint="Breakpoint.Sm"
+          OnRowClick="@(e => Edit(e.Item!))" RowStyle="@(_canEdit ? "cursor:pointer" : null)">
+    <HeaderContent>
+        <MudTh>Program</MudTh><MudTh>Kind</MudTh><MudTh>For</MudTh><MudTh>Status</MudTh><MudTh>Deadline</MudTh><MudTh>Next step</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Program"><b>@context.Name</b><div class="efu-muted">@context.Website</div></MudTd>
+        <MudTd DataLabel="Kind">@context.Kind</MudTd>
+        <MudTd DataLabel="For">@context.ForBranch</MudTd>
+        <MudTd DataLabel="Status"><Pill Kind="@StatusKind(context.Status)">@context.Status</Pill></MudTd>
+        <MudTd DataLabel="Deadline"><b>@(context.Deadline?.ToString("d MMM yyyy") ?? "—")</b></MudTd>
+        <MudTd DataLabel="Next step">@context.NextStep</MudTd>
+    </RowTemplate>
+    <NoRecordsContent><div class="efu-muted pa-4">No programs yet.</div></NoRecordsContent>
+</MudTable>
+
+@code {
+    private List<FunderProgram> _rows = [];
+    private FunderProgram? _editing;
+    private bool _canEdit;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var access = await Permissions.CurrentAsync();
+        _canEdit = access.Can(Features.Funders, AccessLevel.Edit);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _rows = await db.FunderPrograms.AsNoTracking().OrderBy(f => f.Deadline == null).ThenBy(f => f.Deadline).ThenBy(f => f.Name).ToListAsync();
+    }
+
+    private static string StatusKind(FunderStatus s) => s switch
+    {
+        FunderStatus.Applied or FunderStatus.Won => "lime",
+        FunderStatus.Interview => "blue",
+        FunderStatus.Lost => "red",
+        FunderStatus.Researching => "warn",
+        _ => "plain"
+    };
+
+    private void StartNew() => _editing = new FunderProgram();
+
+    private void Edit(FunderProgram f)
+    {
+        if (!_canEdit || _saving) return;
+        _editing = new FunderProgram
+        {
+            Id = f.Id, Name = f.Name, Website = f.Website, Kind = f.Kind, ForBranch = f.ForBranch,
+            Status = f.Status, Deadline = f.Deadline, NextStep = f.NextStep, Notes = f.Notes
+        };
+    }
+
+    private bool _saving;
+
+    private async Task SaveAsync()
+    {
+        if (_saving) return;
+        _saving = true;
+        try
+        {
+            if (!_canEdit || _editing is null || string.IsNullOrWhiteSpace(_editing.Name)) return;
+            if (!(await Permissions.CurrentAsync()).Can(Features.Funders, AccessLevel.Edit)) return;
+            var form = _editing; // the editor that Save was pressed on
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (form.Id == 0) db.FunderPrograms.Add(form);
+            else db.FunderPrograms.Update(form);
+            await db.SaveChangesAsync();
+            Snackbar.Add("Saved", Severity.Success);
+            if (ReferenceEquals(_editing, form)) _editing = null;
+            await LoadAsync();
+        }
+        finally { _saving = false; }
+    }
+}
