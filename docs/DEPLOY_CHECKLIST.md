@@ -1,0 +1,45 @@
+# Pre-deploy checklist (all apps: EfuChat, EfuLogistix, Kongo, EmuRide, CRM/ERP)
+
+Run it in order before every deployment. Tick each line or write why it does not apply.
+The final message of the deploy says which lines were checked and which were not.
+
+## A. The 10 steps
+1. **Environment variables** - database credentials, API keys and tokens live in environment variables or the host's secret settings, never in code, never in a commit.
+2. **Secrets** - no secret in the repo, logs, screenshots or chat. Owner types secrets. Rotate anything that leaked.
+3. **Debug mode off** - no debug flags, test accounts, verbose logs or dev URLs in the release build.
+4. **Database migrations ready** - written, saved in the repo, run on a scratch copy first, applied, then confirmed by querying. Rules (Firestore/RLS) deployed with them.
+5. **Security** - access rules checked (who can read/write what), auth on every endpoint, no open admin, dependencies up to date.
+6. **Validation** - every input checked on the server, not only in the app (ids, amounts, lengths, types).
+7. **HTTPS** - every address, API and web page uses HTTPS only.
+8. **Logging** - errors are logged with enough detail to find the cause, without personal data or secrets.
+9. **Monitoring** - something tells us when it breaks (uptime check, error reports, billing/usage alerts).
+10. **Rollback plan** - the previous version is kept and the steps to go back are written down before deploying.
+
+## B. Extra gates (from the shared videos)
+11. **Project map first** - use the project map (file/function/link graph) instead of re-reading the whole codebase; update it after big changes.
+12. **Second opinion** - important claims need evidence; an unproven claim does not decide anything. A second reviewer (or a second pass) checks before calling it finished.
+13. **Clone protection** - release builds are hardened so the app is slow and costly to copy (obfuscation, no secrets in the bundle; BLA is a free open-source tool).
+14. **AI features** - use a router over free model providers with automatic fallback instead of one paid model, where it fits.
+15. **Jakob's Law layout** - at most 5 bottom tabs; Home far left, Profile/Me far right; Create button in the middle; swipe from the edge goes back; pull down to refresh on every list.
+16. **CodeRabbit** - read the review report emails (Gmail) and act on what they flag before deploying.
+17. **Patch fast** - (from the "AI vs AI cyber brief" video: AI attack tools scan for weak servers, guess passwords and add ready-made exploits the same day a flaw is fixed) install security updates for the runtime, packages and server software as soon as they ship; check for known flaws in dependencies before deploying.
+18. **Turn on MFA** - multi-factor login on every account that can change or deploy anything (GitHub, Cloudflare, database, Firebase/Google, email, app stores) and on the admin sign-in. Use app or key codes, not only SMS.
+19. **Lock down uploads** - never let an uploaded file run as code: check type and size, store uploads away from the app code, serve them as plain files (nosniff), and never execute or render them as pages.
+20. **Least access** - keys and accounts get only the access they need, so a stolen one cannot reach the whole cloud account; rotate keys that may have leaked.
+21. **Watch for AI attack traffic** - (from the "AI pentest tool the FBI is warning about" video: autonomous tools like ARTEX probe many endpoints fast, guess logins, and try the same request with many small changes) rate-limit logins and public functions, keep logs, and review them for bursts of probing: many 401/403/404 from one address, sweeps of many paths, repeated failed logins. A daily read-only log check runs as a scheduled task; the public Agentic Attack Detections rules list what to look for.
+22. **Right method and status code** - (from the "Backend interview" video, 1 of 6 concepts shown: HTTP and APIs) GET only reads, POST creates, PUT/PATCH changes, DELETE removes; never change data on a GET. Return the honest code: 200 worked, 400 bad input, 401 not signed in, 403 not allowed, 500 our fault.
+23. **Who you are, then what you may do** - sign-in (authentication) and permission (authorization) are two separate checks; do both on the server for every request, never only in the app screen.
+24. **Index what you search by** - index the columns used to find, join and sort rows (like a book index) and check slow queries; every index makes writes slower and uses storage, so do not index everything.
+25. **Both sides or neither** - a money move or any multi-step change (debit and credit, booking and payment) runs in one database transaction: all of it works or none of it does.
+26. **Two at once** - when two people act on the same thing together (two buyers, one seat), only one may win: lock the row or use a unique rule or a conditional update, and test with two simultaneous requests.
+27. **Cache with care** - cache results that are asked often and change rarely (for example Redis or an edge cache), always with an expiry and a clear-on-change; never put one person's private data in a shared cache.
+28. **Grill the feature first** - before building a new feature, answer one question at a time and write the answers down: who is it for, what do they see when the list is empty, what happens when it fails or is slow, who is not allowed to use it. Build only after the answers are clear.
+
+## C. This project's own rules (never skip)
+- Compile/type check passes; build only when told "Build"; commits use `[skip ci]`.
+- New screens or layout changes: drawn mockups first. Existing icons untouched unless asked.
+- No technology provider names in public text. Money is shown in each country's own currency.
+- "Done" means proven: checks run, database change confirmed, final message lists what was and was not checked.
+
+## D. Project specifics
+- See this project's CLAUDE.md (Harness and Done means). Master copy of this checklist: efuchat/docs/DEPLOY_CHECKLIST.md; keep them in step.
