@@ -23,7 +23,7 @@
                     <div class="efu-stat-icon"><MudIcon Icon="@(panel.App == ProductApp.EfuLogistix ? Icons.Material.Filled.LocalShipping : Icons.Material.Filled.Chat)" /></div>
                     <div><div style="font-size:20px;font-weight:800">@panel.App</div><div class="efu-muted">@panel.Subtitle</div></div>
                 </div>
-                <Pill Kind="@panel.StatusKind">@panel.StatusText</Pill>
+                <span title="@panel.StatusHint"><Pill Kind="@panel.StatusKind">@panel.StatusText</Pill></span>
             </div>
 
             @if (!panel.Configured)
@@ -76,6 +76,8 @@
         public bool Configured { get; init; }
         public string StatusText { get; init; } = "";
         public string StatusKind { get; init; } = "plain";
+        /// <summary>Why the last read failed (hover over the red tag). Never holds a key.</summary>
+        public string? StatusHint { get; init; }
         public string? AdminUrl { get; init; }
         public List<AppTile> Tiles { get; } = [];
         public List<ChartSeries> Series { get; } = [];
@@ -116,7 +118,7 @@
             {
                 App = app,
                 Subtitle = app == ProductApp.EfuLogistix ? "Fleet app · passengers, drivers, owners" : "Chat, feed, reels and Market",
-                Configured = cfg.IsConfigured, StatusText = text, StatusKind = kind, AdminUrl = cfg.AdminUrl
+                Configured = cfg.IsConfigured, StatusText = text, StatusKind = kind, StatusHint = kind == "red" ? st?.LastError : null, AdminUrl = cfg.AdminUrl
             };
 
             if (app == ProductApp.EfuLogistix)
