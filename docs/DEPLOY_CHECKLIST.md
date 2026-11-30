@@ -43,3 +43,11 @@ The final message of the deploy says which lines were checked and which were not
 
 ## D. Project specifics
 - See this project's CLAUDE.md (Harness and Done means). Master copy of this checklist: efuchat/docs/DEPLOY_CHECKLIST.md; keep them in step.
+29. **Attack-surface review** - (from the owner's "how can we be hacked" review, 30 Nov 2026) before a release, and at least monthly, walk through how an outsider or a normal logged-in user could abuse the system, and write down what was checked:
+    - *Database door*: every table has row security; list policies that let the public (anon) role in; list database functions that anon or any signed-in user can run (`has_function_privilege`) and take away the ones the apps do not call (triggers, cron jobs, internal helpers). Check the platform's security advisor.
+    - *Permissions*: a limited role cannot do an admin thing by calling the database directly; hiding a button is not protection.
+    - *Accounts*: MFA on admin, GitHub, Cloudflare, database, email, domain registrar; SMS-code takeover (SIM swap) considered for money actions.
+    - *Money*: every payment claim is confirmed by the other side or by the provider, never only by the sender; office staff verify before crediting or paying out.
+    - *Untrusted text*: customer messages that AI helpers or the office read are treated as data, not instructions; helpers only write to their own queue.
+    - *Secrets and uploads*: no key in a repo, log or chat; documents and selfies in private storage; uploads never run as code.
+    - *Supply chain and cost*: dependency audit; usage/billing alerts so a flood of requests cannot run up the bill unseen.
