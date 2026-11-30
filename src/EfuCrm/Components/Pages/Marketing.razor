@@ -242,7 +242,8 @@
         _submitting = true;
         try
         {
-            if (!_canEdit) return;
+            // Access may have been reduced since the page opened.
+            if (!(await Permissions.CurrentAsync()).Can(Features.Marketing, AccessLevel.Edit)) return;
             var local = (_sendDate ?? MalawiTime.Today).Date + (_sendTime ?? TimeSpan.FromHours(8));
             _draft.SendAt = MalawiTime.ToUtc(local);
             _draft.Status = CampaignStatus.WaitingApproval;
@@ -267,10 +268,11 @@
         _deciding = true;
         try
         {
-            if (!_canApprove) return;
+            if (!(await Permissions.CurrentAsync()).CanApprove(Features.Marketing)) return;
             await using var db = await DbFactory.CreateDbContextAsync();
             var row = await db.SmsCampaigns.FindAsync(c.Id);
-            if (row is null) return;
+            // Only a campaign still waiting can be decided (another admin may have decided it already).
+            if (row is null || row.Status != CampaignStatus.WaitingApproval) return;
             // Sending through Airtel and TNM is connected later; approved campaigns wait as "Scheduled".
             row.Status = approve ? CampaignStatus.Scheduled : CampaignStatus.Declined;
             row.ApprovedByName = _byName;
@@ -289,7 +291,8 @@
         _savingVisit = true;
         try
         {
-            if (!_canEdit || string.IsNullOrWhiteSpace(_visitPlace)) return;
+            if (string.IsNullOrWhiteSpace(_visitPlace)) return;
+            if (!(await Permissions.CurrentAsync()).Can(Features.Marketing, AccessLevel.Edit)) return;
             await using var db = await DbFactory.CreateDbContextAsync();
             db.RankVisits.Add(new RankVisit { Place = _visitPlace.Trim(), Purpose = _visitPurpose?.Trim() ?? "", Date = _visitDate ?? MalawiTime.Today, ByName = _byName });
             await db.SaveChangesAsync();

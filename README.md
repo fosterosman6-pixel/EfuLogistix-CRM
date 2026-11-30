@@ -50,7 +50,7 @@ Before every deployment, go through [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md) (
 It does steps 1 and 2 below (and turns on logs); you type the admin password, the database password is generated and never shown.
 The steps by hand:
 
-1. **Azure SQL:** create a SQL server + database (Basic or S0 is enough to start). Allow Azure services in its firewall.
+1. **Azure SQL:** create a SQL server + database (Basic or S0 is enough to start). In its firewall, allow only the web app's outbound addresses (`possibleOutboundIpAddresses`), not "Allow Azure services"; `scripts/azure-setup.sh` does this.
 2. **App Service:** Linux, .NET 10, name `efulogistix-crm` (or change `APP_NAME` in the workflow).
    - Configuration → General settings: **Web sockets On**, **ARR affinity On**, Always on On.
    - Configuration → Connection strings: `DefaultConnection` (type SQLAzure) = the database connection string.

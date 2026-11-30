@@ -51,9 +51,6 @@ else
   fi
 fi
 SQL_ADMIN=$(az sql server show -g "$RG" -n "$SQL" --query administratorLogin -o tsv)
-# Only Azure services (the App Service) may connect; no public addresses.
-az sql server firewall-rule create -g "$RG" -s "$SQL" -n AllowAzureServices \
-  --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0 -o none 2>/dev/null || true
 az sql server update -g "$RG" -n "$SQL" --minimal-tls-version 1.2 -o none
 
 say "Database $DB"
@@ -84,6 +81,24 @@ az webapp config appsettings set -g "$RG" -n "$APP" -o none --settings \
   Seed__AdminEmail="$ADMIN_EMAIL" Seed__AdminName="$ADMIN_NAME" Seed__AdminPassword="$ADMIN_PW" \
   Seed__SampleData=false
 unset ADMIN_PW ADMIN_PW2 SQL_PW CONN
+
+say "Database firewall: only this app's outbound addresses"
+# Not the 0.0.0.0 "Allow Azure services" rule, which lets every Azure customer's
+# resources reach the server. possibleOutboundIpAddresses lists every address the
+# app can use on its current plan tier; run this script again after changing tier.
+az sql server firewall-rule delete -g "$RG" -s "$SQL" -n AllowAzureServices -o none 2>/dev/null || true
+for name in $(az sql server firewall-rule list -g "$RG" -s "$SQL" --query "[?starts_with(name,'app-out-')].name" -o tsv); do
+  az sql server firewall-rule delete -g "$RG" -s "$SQL" -n "$name" -o none
+done
+i=0
+for ip in $(az webapp show -g "$RG" -n "$APP" --query possibleOutboundIpAddresses -o tsv | tr ',' ' '); do
+  i=$((i+1))
+  az sql server firewall-rule create -g "$RG" -s "$SQL" -n "app-out-$i" --start-ip-address "$ip" --end-ip-address "$ip" -o none
+done
+[ "$i" -gt 0 ] || { echo "No outbound addresses found for $APP" >&2; exit 1; }
+if az sql server firewall-rule list -g "$RG" -s "$SQL" --query "[?startIpAddress=='0.0.0.0']" -o tsv | grep -q .; then
+  echo "A 0.0.0.0 firewall rule is still present" >&2; exit 1
+fi
 
 say "Logging"
 az webapp log config -g "$RG" -n "$APP" --application-logging filesystem --level warning \
