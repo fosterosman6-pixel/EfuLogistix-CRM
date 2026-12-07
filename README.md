@@ -4,7 +4,7 @@ The back office for growing the business: vehicle owner and driver recruitment, 
 marketing (SMS campaigns, rank visits) and funders, with roles and feature-by-feature access set by the admin.
 Finance, Projects, Office staff and Assets come next (their access switches already exist).
 
-**Stack:** C# · .NET 10 · Blazor (interactive server) · MudBlazor · Entity Framework Core · Azure SQL ·
+**Stack:** C# · .NET 10 · Blazor (interactive server) · MudBlazor · Entity Framework Core · PostgreSQL (CRM tables in the `crm` schema) ·
 Azure App Service · Cloudflare in front (domain, SSL, protection). Installable on phones and Windows (PWA).
 
 ## Screens
@@ -38,8 +38,8 @@ dotnet user-secrets set "Seed:AdminPassword" "<a strong password>"
 dotnet run
 ```
 
-Development uses SQL Server LocalDB (Windows) and adds sample data. On Mac/Linux, point
-`ConnectionStrings:DefaultConnection` at any SQL Server (for example the Azure SQL database).
+Development adds sample data. Point `ConnectionStrings:DefaultConnection` at any PostgreSQL
+database (for example `Host=localhost;Database=efucrm;Username=postgres;Password=...`).
 
 ## Deploy to Azure
 
@@ -50,7 +50,7 @@ Before every deployment, go through [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md) (
 It does steps 1 and 2 below (and turns on logs); you type the admin password, the database password is generated and never shown.
 The steps by hand:
 
-1. **Azure SQL:** create a SQL server + database (Basic or S0 is enough to start). In its firewall, allow only the web app's outbound addresses (`possibleOutboundIpAddresses`), not "Allow Azure services"; `scripts/azure-setup.sh` does this.
+1. **Database (moved to PostgreSQL in Dec 2026; the old Azure SQL steps are kept for history):** create a SQL server + database (Basic or S0 is enough to start). In its firewall, allow only the web app's outbound addresses (`possibleOutboundIpAddresses`), not "Allow Azure services"; `scripts/azure-setup.sh` does this.
 2. **App Service:** Linux, .NET 10, name `efulogistix-crm` (or change `APP_NAME` in the workflow).
    - Configuration → General settings: **Web sockets On**, **ARR affinity On**, Always on On.
    - Configuration → Connection strings: `DefaultConnection` (type SQLAzure) = the database connection string.

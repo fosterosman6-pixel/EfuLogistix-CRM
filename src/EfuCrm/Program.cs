@@ -36,11 +36,15 @@ builder.Services.AddScoped<IAuthorizationHandler, FeatureHandler>();
 builder.Services.AddSingleton<AccessVersion>();
 builder.Services.AddScoped<PermissionService>();
 
-// Azure SQL. In Azure App Service, set the "DefaultConnection" connection string.
+// PostgreSQL database. In Azure App Service, set the "DefaultConnection" connection string.
+// Dates keep the earlier behaviour (stored without a time zone), so no stored or shown time shifts.
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
-    options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
+    options.UseNpgsql(connectionString, pg => pg
+        .EnableRetryOnFailure()
+        .MigrationsHistoryTable("__EFMigrationsHistory", ApplicationDbContext.Schema)));
 builder.Services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<ApplicationDbContext>>().CreateDbContext());
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 

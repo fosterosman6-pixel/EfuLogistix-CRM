@@ -40,9 +40,13 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Asset> Assets => Set<Asset>();
     public DbSet<AssetHandover> AssetHandovers => Set<AssetHandover>();
 
+    /// <summary>All CRM tables live in their own "crm" schema, apart from anything else in the database.</summary>
+    public const string Schema = "crm";
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+        b.HasDefaultSchema(Schema);
 
         b.Entity<ApplicationUser>(e =>
         {

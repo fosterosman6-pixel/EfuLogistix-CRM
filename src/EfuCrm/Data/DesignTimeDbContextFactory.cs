@@ -11,8 +11,9 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<App
 {
     public ApplicationDbContext CreateDbContext(string[] args)
     {
+        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true); // same as Program.cs
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-            .UseSqlServer("Server=localhost;Database=EfuCrm;Trusted_Connection=True;TrustServerCertificate=True")
+            .UseNpgsql("Host=localhost;Database=efucrm;Username=postgres", pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", ApplicationDbContext.Schema))
             .Options;
         return new ApplicationDbContext(options);
     }
